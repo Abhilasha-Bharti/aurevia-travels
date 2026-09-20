@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.development
+.env.test
+.env.staging
+.env.production
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+pino-debug.log*
+
+# Testing
+coverage/
+
+# Temporary
+tmp/
+temp/
+.cache/
+
+# Package manager
+package-lock.json is tracked — do NOT gitignore it
+# But ignore other lockfiles if someone uses yarn/pnpm accidentally
+yarn.lock
+pnpm-lock.yaml

@@ -1,0 +1,113 @@
+import type { Config } from 'tailwindcss';
+import tailwindAnimate from 'tailwindcss-animate';
+
+const config: Config = {
+  darkMode: 'class',
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        // ── Aurevia Brand ────────────────────────────────
+        primary: {
+          DEFAULT: '#0B2345',
+          50: '#EAF0F7',
+          100: '#C5D4E6',
+          200: '#9DB6D3',
+          300: '#7498C0',
+          400: '#4C7AAD',
+          500: '#245D9A',
+          600: '#1A4A7D',
+          700: '#123760',
+          800: '#0B2345',
+          900: '#061529',
+        },
+        accent: {
+          DEFAULT: '#D4AF37',
+          50: '#FBF6E6',
+          100: '#F5E9BF',
+          200: '#EDDB95',
+          300: '#E5CD6B',
+          400: '#DCC041',
+          500: '#D4AF37',
+          600: '#B8952A',
+          700: '#957A22',
+          800: '#725E1A',
+          900: '#4F4112',
+        },
+        surface: {
+          dark: '#0A1628',
+          DEFAULT: '#0E1D33',
+          card: '#111D2E',
+          elevated: '#162336',
+          border: '#1E3050',
+        },
+        neutral: {
+          50: '#F8F9FA',
+          100: '#F1F3F5',
+          200: '#E9ECEF',
+          300: '#DEE2E6',
+          400: '#CED4DA',
+          500: '#ADB5BD',
+          600: '#868E96',
+          700: '#495057',
+          800: '#343A40',
+          900: '#212529',
+        },
+
+        // ── Shadcn UI CSS Variable Tokens ────────────────
+        border: 'hsl(var(--border))',
+        input: 'hsl(var(--input))',
+        ring: 'hsl(var(--ring))',
+        background: 'hsl(var(--background))',
+        foreground: 'hsl(var(--foreground))',
+        destructive: {
+          DEFAULT: 'hsl(var(--destructive))',
+          foreground: 'hsl(var(--destructive-foreground))',
+        },
+        muted: {
+          DEFAULT: 'hsl(var(--muted))',
+          foreground: 'hsl(var(--muted-foreground))',
+        },
+        popover: {
+          DEFAULT: 'hsl(var(--popover))',
+          foreground: 'hsl(var(--popover-foreground))',
+        },
+        card: {
+          DEFAULT: 'hsl(var(--card))',
+          foreground: 'hsl(var(--card-foreground))',
+        },
+        secondary: {
+          DEFAULT: 'hsl(var(--secondary))',
+          foreground: 'hsl(var(--secondary-foreground))',
+        },
+      },
+      fontFamily: {
+        heading: ['Playfair Display', 'Georgia', 'serif'],
+        body: ['Inter', 'system-ui', 'sans-serif'],
+        display: ['Outfit', 'system-ui', 'sans-serif'],
+      },
+      borderRadius: {
+        lg: 'var(--radius)',
+        md: 'calc(var(--radius) - 2px)',
+        sm: 'calc(var(--radius) - 4px)',
+      },
+      keyframes: {
+        'fade-in': {
+          from: { opacity: '0', transform: 'translateY(8px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        'slide-in-right': {
+          from: { opacity: '0', transform: 'translateX(16px)' },
+          to: { opacity: '1', transform: 'translateX(0)' },
+        },
+      },
+      animation: {
+        'fade-in': 'fade-in 0.4s ease-out',
+        'slide-in-right': 'slide-in-right 0.3s ease-out',
+      },
+    },
+  },
+  plugins: [tailwindAnimate],
+};
+
+export default config;

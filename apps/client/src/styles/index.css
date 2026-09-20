@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─── Aurevia Design System: CSS Custom Properties ──────── */
+/* Shadcn UI dark theme tokens mapped to Aurevia brand       */
+
+@layer base {
+  :root {
+    --background: 222 40% 10%;
+    --foreground: 210 20% 90%;
+
+    --card: 220 35% 12%;
+    --card-foreground: 210 20% 90%;
+
+    --popover: 220 35% 12%;
+    --popover-foreground: 210 20% 90%;
+
+    --primary: 214 73% 16%;
+    --primary-foreground: 46 60% 53%;
+
+    --secondary: 220 30% 18%;
+    --secondary-foreground: 210 20% 90%;
+
+    --muted: 220 25% 20%;
+    --muted-foreground: 215 16% 57%;
+
+    --accent: 46 60% 53%;
+    --accent-foreground: 214 73% 16%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 217 33% 17%;
+    --input: 217 33% 20%;
+    --ring: 46 60% 53%;
+
+    --radius: 0.5rem;
+  }
+
+  /* Light theme override — available but not used by default */
+  .light {
+    --background: 0 0% 100%;
+    --foreground: 222 40% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 40% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 40% 10%;
+
+    --primary: 214 73% 16%;
+    --primary-foreground: 46 60% 53%;
+
+    --secondary: 210 15% 95%;
+    --secondary-foreground: 214 73% 16%;
+
+    --muted: 210 15% 95%;
+    --muted-foreground: 215 16% 47%;
+
+    --accent: 46 60% 53%;
+    --accent-foreground: 214 73% 16%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+
+    --border: 214 20% 90%;
+    --input: 214 20% 90%;
+    --ring: 46 60% 53%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-body antialiased;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading;
+  }
+
+  /* Focus ring */
+  *:focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Reduced motion */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
