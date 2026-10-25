@@ -37,13 +37,20 @@ pino-debug.log*
 # Testing
 coverage/
 
-# Temporary
+# Temporary & Backups
 tmp/
 temp/
 .cache/
+uploads/
+apps/server/uploads/
+backups/
+apps/server/backups/
+/tree.txt
+/scripts/tree.js
+/scripts/archive/
 
 # Package manager
-package-lock.json is tracked — do NOT gitignore it
+# package-lock.json is tracked — do NOT gitignore it
 # But ignore other lockfiles if someone uses yarn/pnpm accidentally
 yarn.lock
 pnpm-lock.yaml

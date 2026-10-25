@@ -37,6 +37,24 @@ export const env = {
   // Logging
   logLevel: process.env.LOG_LEVEL || 'debug',
 
+  // Cloudinary
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
+  },
+
+  // Refresh Cookie & Concurrency Configuration
+  refreshCookieSameSite: (
+    (process.env.REFRESH_COOKIE_SAMESITE || process.env.REFRESH_COOKIE_SAME_SITE || 'lax').toLowerCase()
+  ) as 'strict' | 'lax' | 'none',
+  refreshCookieSecure:
+    process.env.REFRESH_COOKIE_SECURE !== undefined
+      ? process.env.REFRESH_COOKIE_SECURE === 'true'
+      : process.env.NODE_ENV === 'production',
+  refreshCookieDomain: process.env.REFRESH_COOKIE_DOMAIN?.trim() || undefined,
+  refreshGracePeriodMs: parseInt(process.env.REFRESH_GRACE_PERIOD_MS || '2000', 10),
+
   // Computed
   get isDevelopment() {
     return this.nodeEnv === 'development';
@@ -50,10 +68,118 @@ export const env = {
 };
 
 /**
+ * Known public suffixes and hosting platform domains where shared cookies are prohibited
+ * to prevent cross-tenant cookie leakage or browser rejection under Public Suffix List rules.
+ */
+export const DISALLOWED_PUBLIC_SUFFIXES = new Set([
+  'onrender.com',
+  'render.com',
+  'vercel.app',
+  'netlify.app',
+  'github.io',
+  'herokuapp.com',
+  'pages.dev',
+  'azurewebsites.net',
+  'cloudfront.net',
+  'elasticbeanstalk.com',
+  'workers.dev',
+  'glitch.me',
+  'fly.dev',
+  // Generic and common top-level domains
+  'com',
+  'net',
+  'org',
+  'io',
+  'co',
+  'app',
+  'dev',
+]);
+
+/**
+ * Validates whether a cookie domain is disallowed or invalid.
+ * Uses exact suffix and normalization checks rather than simplistic substring matching.
+ */
+export function isDisallowedCookieDomain(domain: string): boolean {
+  if (!domain || typeof domain !== 'string') return true;
+  const normalized = domain.trim().toLowerCase().replace(/^\./, '');
+  if (!normalized) return true;
+
+  // Reject domains containing scheme, path, port, or whitespace
+  if (
+    normalized.includes('/') ||
+    normalized.includes(':') ||
+    normalized.includes(' ') ||
+    normalized.includes('\t')
+  ) {
+    return true;
+  }
+
+  // Must contain at least one dot (reject single-label hosts like localhost or com)
+  const parts = normalized.split('.');
+  if (parts.length < 2 || parts.some((p) => p.length === 0)) {
+    return true;
+  }
+
+  // Reject if the normalized domain matches a known public suffix or eTLD exactly
+  if (DISALLOWED_PUBLIC_SUFFIXES.has(normalized)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Validates cookie configuration parameters.
+ * Rejects insecure combinations (e.g. SameSite=None without Secure=true)
+ * or invalid cookie domains (e.g. public suffixes like onrender.com).
+ */
+export function validateCookieConfig(config: {
+  sameSite: string;
+  secure: boolean;
+  domain?: string;
+  gracePeriodMs: number;
+}): void {
+  const allowedSameSite = ['strict', 'lax', 'none'];
+  if (!allowedSameSite.includes(config.sameSite)) {
+    throw new Error(
+      `Invalid REFRESH_COOKIE_SAMESITE: "${config.sameSite}". Must be one of: strict, lax, none.`,
+    );
+  }
+
+  if (config.sameSite === 'none' && !config.secure) {
+    throw new Error(
+      'Invalid cookie configuration: SameSite=None requires Secure=true to prevent browser rejection.',
+    );
+  }
+
+  if (config.domain !== undefined && config.domain !== '') {
+    if (isDisallowedCookieDomain(config.domain)) {
+      throw new Error(
+        `Invalid REFRESH_COOKIE_DOMAIN: "${config.domain}". Public suffixes, unqualified domains, and malformed hosts are not allowed. Leave empty for host-only cookies.`,
+      );
+    }
+  }
+
+  if (isNaN(config.gracePeriodMs) || config.gracePeriodMs < 0) {
+    throw new Error(
+      `Invalid REFRESH_GRACE_PERIOD_MS: "${config.gracePeriodMs}". Must be a non-negative number.`,
+    );
+  }
+}
+
+/**
  * Validate that required environment variables are set.
  * Call once at startup.
  */
 export function validateEnv(): void {
+  // Validate cookie and CSRF configuration
+  validateCookieConfig({
+    sameSite: env.refreshCookieSameSite,
+    secure: env.refreshCookieSecure,
+    domain: env.refreshCookieDomain,
+    gracePeriodMs: env.refreshGracePeriodMs,
+  });
+
   const required: Array<{ key: string; value: string }> = [
     { key: 'JWT_ACCESS_SECRET', value: env.jwtAccessSecret },
     { key: 'JWT_REFRESH_SECRET', value: env.jwtRefreshSecret },
@@ -71,6 +197,24 @@ export function validateEnv(): void {
         `Missing or placeholder environment variables: ${keys}. ` +
           `Copy .env.example to apps/server/.env and set real values.`,
       );
+    }
+
+    // In production, enforce that Cloudinary credentials are provided
+    if (env.isProduction && process.env.MEDIA_STORAGE_PROVIDER !== 'local') {
+      const cloudRequired = [
+        { key: 'CLOUDINARY_CLOUD_NAME', value: env.cloudinary.cloudName },
+        { key: 'CLOUDINARY_API_KEY', value: env.cloudinary.apiKey },
+        { key: 'CLOUDINARY_API_SECRET', value: env.cloudinary.apiSecret },
+      ];
+      const missingCloud = cloudRequired.filter(
+        (r) => !r.value || r.value.startsWith('CHANGE_ME'),
+      );
+      if (missingCloud.length > 0) {
+        throw new Error(
+          `Production cloud storage credentials missing: ${missingCloud.map((r) => r.key).join(', ')}. ` +
+            `Configure Cloudinary credentials in your production hosting environment.`,
+        );
+      }
     }
   }
 }

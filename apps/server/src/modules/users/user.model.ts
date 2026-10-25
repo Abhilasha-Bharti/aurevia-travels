@@ -1,6 +1,6 @@
 import mongoose, { Schema, type Document } from 'mongoose';
 import bcrypt from 'bcryptjs';
-import { UserRole, type UserRoleType } from '@aurevia/shared-types';
+import { UserRole, type UserRoleType, UserStatus, type UserStatusType } from '@aurevia/shared-types';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -13,9 +13,18 @@ export interface IUserDocument extends Document {
   lastName: string;
   phone?: string;
   role: UserRoleType;
-  isActive: boolean;
+  status: UserStatusType;
+  department?: string;
+  designation?: string;
+  avatar?: string;
+  
   lastLogin?: Date;
   refreshToken?: string;
+  refreshTokenHash?: string;
+  previousRefreshTokenHash?: string;
+  refreshTokenRotatedAt?: Date;
+  resetToken?: string;
+  resetTokenExpiry?: Date;
   createdAt: Date;
   updatedAt: Date;
 
@@ -66,9 +75,23 @@ const userSchema = new Schema<IUserDocument>(
       enum: Object.values(UserRole),
       default: UserRole.CUSTOMER,
     },
-    isActive: {
-      type: Boolean,
-      default: true,
+    status: {
+      type: String,
+      enum: Object.values(UserStatus),
+      default: UserStatus.ACTIVE,
+    },
+    department: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+    },
+    designation: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+    },
+    avatar: {
+      type: String,
     },
     lastLogin: {
       type: Date,
@@ -76,6 +99,26 @@ const userSchema = new Schema<IUserDocument>(
     refreshToken: {
       type: String,
       select: false, // Never returned in queries by default
+    },
+    refreshTokenHash: {
+      type: String,
+      select: false,
+    },
+    previousRefreshTokenHash: {
+      type: String,
+      select: false,
+    },
+    refreshTokenRotatedAt: {
+      type: Date,
+      select: false,
+    },
+    resetToken: {
+      type: String,
+      select: false,
+    },
+    resetTokenExpiry: {
+      type: Date,
+      select: false,
     },
   },
   {
@@ -87,6 +130,11 @@ const userSchema = new Schema<IUserDocument>(
         delete ret.__v;
         delete ret.password;
         delete ret.refreshToken;
+        delete ret.refreshTokenHash;
+        delete ret.previousRefreshTokenHash;
+        delete ret.refreshTokenRotatedAt;
+        delete ret.resetToken;
+        delete ret.resetTokenExpiry;
         return ret;
       },
     },

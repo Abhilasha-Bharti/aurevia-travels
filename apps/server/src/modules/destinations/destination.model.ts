@@ -1,4 +1,5 @@
 import mongoose, { Schema, type Document } from 'mongoose';
+import type { DestinationStatusValue } from '@aurevia/shared-types';
 
 // ─── Country ───────────────────────────────────────────────
 
@@ -31,7 +32,9 @@ const countrySchema = new Schema<ICountryDocument>(
   },
 );
 
-countrySchema.index({ slug: 1 }, { unique: true });
+// Note: unique: true on field definition already creates an index.
+// Explicit index below is for any additional options or future reference.
+countrySchema.index({ isActive: 1 });
 
 export const Country = mongoose.model<ICountryDocument>('Country', countrySchema);
 
@@ -68,12 +71,57 @@ const regionSchema = new Schema<IRegionDocument>(
   },
 );
 
-regionSchema.index({ slug: 1 }, { unique: true });
-regionSchema.index({ country: 1 });
+regionSchema.index({ country: 1, isActive: 1 });
 
 export const Region = mongoose.model<IRegionDocument>('Region', regionSchema);
 
 // ─── Destination ───────────────────────────────────────────
+//
+// Lifecycle:
+//   draft     → Created by admin, not visible to customers.
+//   published → Visible to customers (isActive implicit in status).
+//   archived  → Soft-deleted. Preserves referential integrity for
+//               hotels, packages, bookings in future sprints.
+//
+// Public APIs filter: status = 'published'
+// Admin APIs see all statuses.
+
+// ── Media Subdocument ──────────────────────────────────────
+
+export interface IMediaSubdocument {
+  _id: mongoose.Types.ObjectId;
+  url: string;
+  providerId?: string;
+  thumbnailUrl?: string;
+  type: 'image' | 'video';
+  alt: string;
+  order: number;
+  isPrimary: boolean;
+}
+
+const mediaSubdocumentSchema = new Schema(
+  {
+    url: { type: String, required: true },
+    providerId: { type: String, trim: true },
+    thumbnailUrl: { type: String, trim: true },
+    type: { type: String, enum: ['image', 'video'], default: 'image' },
+    alt: { type: String, default: '', trim: true, maxlength: 300 },
+    order: { type: Number, default: 0 },
+    isPrimary: { type: Boolean, default: false },
+  },
+  {
+    _id: true,
+    toJSON: {
+      transform(_doc, ret: Record<string, unknown>) {
+        ret.id = (ret._id as { toString(): string }).toString();
+        delete ret._id;
+        return ret;
+      },
+    },
+  },
+);
+
+// ── Destination Document ───────────────────────────────────
 
 export interface IDestinationDocument extends Document {
   name: string;
@@ -82,13 +130,17 @@ export interface IDestinationDocument extends Document {
   description?: string;
   shortDescription?: string;
   coordinates?: { latitude: number; longitude: number };
-  images: string[];
   coverImage?: string;
-  isActive: boolean;
+  images: string[];
+  media: mongoose.Types.DocumentArray<IMediaSubdocument>;
+  status: DestinationStatusValue;
   isFeatured: boolean;
+  sortOrder: number;
   bestTimeToVisit: string[];
   altitude?: number;
   tags: string[];
+  seoTitle?: string;
+  seoDescription?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -104,13 +156,21 @@ const destinationSchema = new Schema<IDestinationDocument>(
       latitude: { type: Number },
       longitude: { type: Number },
     },
-    images: [{ type: String }],
     coverImage: { type: String },
-    isActive: { type: Boolean, default: true },
+    images: [{ type: String }],
+    media: { type: [mediaSubdocumentSchema], default: [] },
+    status: {
+      type: String,
+      enum: ['draft', 'published', 'archived'],
+      default: 'draft',
+    },
     isFeatured: { type: Boolean, default: false },
+    sortOrder: { type: Number, default: 0 },
     bestTimeToVisit: [{ type: String }],
     altitude: { type: Number },
     tags: [{ type: String }],
+    seoTitle: { type: String, trim: true, maxlength: 70 },
+    seoDescription: { type: String, trim: true, maxlength: 160 },
   },
   {
     timestamps: true,
@@ -125,11 +185,20 @@ const destinationSchema = new Schema<IDestinationDocument>(
   },
 );
 
-destinationSchema.index({ slug: 1 }, { unique: true });
-destinationSchema.index({ region: 1 });
-destinationSchema.index({ isFeatured: 1, isActive: 1 });
+// ── Indexes ────────────────────────────────────────────────
+// slug has unique: true — index is created automatically.
+// Listing query performance: status + featured + sort order
+destinationSchema.index({ status: 1, isFeatured: 1, sortOrder: 1 });
+// Region-scoped listing
+destinationSchema.index({ region: 1, status: 1 });
+// Text search across name, description, and tags
+destinationSchema.index(
+  { name: 'text', description: 'text', tags: 'text' },
+  { weights: { name: 10, tags: 5, description: 1 } },
+);
 
 export const Destination = mongoose.model<IDestinationDocument>(
   'Destination',
   destinationSchema,
 );
+

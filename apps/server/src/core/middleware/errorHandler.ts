@@ -20,6 +20,20 @@ export function errorHandler(
     logger.error({ err, requestId: req.requestId, path: req.path }, 'Unhandled error');
   }
 
+  // Handle MongoDB duplicate key errors (code 11000) as 409 Conflict
+  if ((err as { code?: number }).code === 11000) {
+    const keyPattern = Object.keys((err as { keyPattern?: Record<string, number> }).keyPattern || {})[0] || 'field';
+    res.status(409).json({
+      success: false,
+      error: {
+        code: 'CONFLICT',
+        message: `A record with this ${keyPattern} already exists`,
+        requestId: req.requestId,
+      },
+    });
+    return;
+  }
+
   // Determine response details
   const isOperational = err instanceof AppError;
 

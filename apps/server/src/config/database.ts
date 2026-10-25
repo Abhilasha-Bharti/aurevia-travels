@@ -8,8 +8,13 @@ import { env } from './env.js';
  */
 export async function connectDatabase(): Promise<void> {
   try {
-    await mongoose.connect(env.mongodbUri);
-    logger.info('Connected to MongoDB');
+    await mongoose.connect(env.mongodbUri, {
+      serverSelectionTimeoutMS: 5000, // 5s fail-fast for cluster connection issues
+      maxPoolSize: 50,                // Bounded connection pool for server workloads
+    });
+    const sanitizedUri = env.mongodbUri.replace(/:([^:@]+)@/, ':***@');
+    const dbName = mongoose.connection.name;
+    logger.info({ database: dbName, host: sanitizedUri }, 'Connected to MongoDB');
   } catch (error) {
     logger.fatal({ err: error }, 'Failed to connect to MongoDB');
     process.exit(1);

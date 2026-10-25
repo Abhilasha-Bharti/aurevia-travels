@@ -7,33 +7,40 @@
 
 @layer base {
   :root {
-    --background: 222 40% 10%;
-    --foreground: 210 20% 90%;
+    /* Deep Navy Background */
+    --background: 215 72% 12%; 
+    --foreground: 210 20% 95%;
 
-    --card: 220 35% 12%;
-    --card-foreground: 210 20% 90%;
+    /* Slightly lighter navy for cards */
+    --card: 215 72% 16%;
+    --card-foreground: 210 20% 95%;
 
-    --popover: 220 35% 12%;
-    --popover-foreground: 210 20% 90%;
+    --popover: 215 72% 14%;
+    --popover-foreground: 210 20% 95%;
 
-    --primary: 214 73% 16%;
-    --primary-foreground: 46 60% 53%;
+    /* Champagne Gold Primary */
+    --primary: 46 65% 52%;
+    --primary-foreground: 215 72% 12%;
 
-    --secondary: 220 30% 18%;
-    --secondary-foreground: 210 20% 90%;
+    /* Secondary / Subdued Navy */
+    --secondary: 215 40% 25%;
+    --secondary-foreground: 210 20% 95%;
 
-    --muted: 220 25% 20%;
-    --muted-foreground: 215 16% 57%;
+    /* Muted Text */
+    --muted: 215 40% 25%;
+    --muted-foreground: 215 16% 70%;
 
-    --accent: 46 60% 53%;
-    --accent-foreground: 214 73% 16%;
+    /* Accent uses gold as well */
+    --accent: 46 65% 52%;
+    --accent-foreground: 215 72% 12%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 217 33% 17%;
-    --input: 217 33% 20%;
-    --ring: 46 60% 53%;
+    /* Borders */
+    --border: 215 40% 25%;
+    --input: 215 40% 25%;
+    --ring: 46 65% 52%;
 
     --radius: 0.5rem;
   }

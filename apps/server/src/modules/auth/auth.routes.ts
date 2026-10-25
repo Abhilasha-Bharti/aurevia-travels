@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../core/middleware/validate.js';
 import { authenticate } from '../../core/middleware/authenticate.js';
+import { validateOrigin } from '../../core/middleware/validateOrigin.js';
 import { registerSchema, loginSchema } from '@aurevia/validation';
 import * as authService from './auth.service.js';
 
@@ -23,16 +24,16 @@ router.post('/login', validate(loginSchema), authService.login);
 /**
  * @route   POST /api/v1/auth/refresh
  * @desc    Refresh the access token using refresh token cookie
- * @access  Public (requires valid refresh token cookie)
+ * @access  Public (requires valid refresh token cookie and anti-CSRF protection)
  */
-router.post('/refresh', authService.refresh);
+router.post('/refresh', validateOrigin, authService.refresh);
 
 /**
  * @route   POST /api/v1/auth/logout
  * @desc    Logout and invalidate refresh token
- * @access  Public
+ * @access  Public (requires anti-CSRF protection)
  */
-router.post('/logout', authService.logout);
+router.post('/logout', validateOrigin, authService.logout);
 
 /**
  * @route   GET /api/v1/auth/me
@@ -40,5 +41,21 @@ router.post('/logout', authService.logout);
  * @access  Private
  */
 router.get('/me', authenticate, authService.me);
+
+import { forgotPasswordSchema, resetPasswordSchema } from '@aurevia/validation';
+
+/**
+ * @route   POST /api/v1/auth/forgot-password
+ * @desc    Request a password reset link
+ * @access  Public
+ */
+router.post('/forgot-password', validate(forgotPasswordSchema), authService.forgotPassword);
+
+/**
+ * @route   POST /api/v1/auth/reset-password
+ * @desc    Reset password using token
+ * @access  Public
+ */
+router.post('/reset-password', validate(resetPasswordSchema), authService.resetPassword);
 
 export default router;

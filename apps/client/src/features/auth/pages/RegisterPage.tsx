@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import { registerUser, clearError } from '@/store/slices/authSlice';
+import { registerUser, clearError } from '@/features/auth/store/authSlice';
 import type { AppDispatch, RootState } from '@/store';
 
 /**

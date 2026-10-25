@@ -6,6 +6,29 @@
 
 @layer base {
   :root {
+    --background: 210 40% 98%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 214 73% 16%;
+    --primary-foreground: 46 60% 53%;
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 16.3% 46.9%;
+    --accent: 46 60% 53%;
+    --accent-foreground: 214 73% 16%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 214 73% 16%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
     --background: 222 40% 10%;
     --foreground: 210 20% 90%;
     --card: 220 35% 12%;
@@ -25,7 +48,6 @@
     --border: 217 33% 17%;
     --input: 217 33% 20%;
     --ring: 46 60% 53%;
-    --radius: 0.5rem;
   }
 
   * {
@@ -34,5 +56,28 @@
 
   body {
     @apply bg-background text-foreground font-body antialiased;
+  }
+
+  /* Accessible form control contrast defaults */
+  input,
+  textarea,
+  select {
+    color: #0f172a;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #64748b;
+    opacity: 1;
+  }
+
+  /* Browser autofill text color preservation */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: #0f172a;
+    transition: background-color 5000s ease-in-out 0s;
   }
 }

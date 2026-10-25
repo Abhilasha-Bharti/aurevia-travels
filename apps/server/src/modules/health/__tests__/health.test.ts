@@ -62,4 +62,19 @@ describe('Health Endpoint — Integration', () => {
     // requestId may be undefined for health endpoint (uses _req)
     expect(response.body.meta).toHaveProperty('requestId');
   });
+
+  it('GET /health → 200 with status ok (root hosting platform probe)', async () => {
+    const response = await request(app)
+      .get('/health')
+      .expect('Content-Type', /json/)
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      success: true,
+      data: expect.objectContaining({
+        status: 'ok',
+        environment: 'test',
+      }),
+    });
+  });
 });

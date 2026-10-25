@@ -1,8 +1,12 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { RootLayout } from '@/components/layout/RootLayout';
-import { AuthLayout } from '@/components/layout/AuthLayout';
+import { RootLayout } from '@/components/layouts/RootLayout';
+import { AuthLayout } from '@/components/layouts/AuthLayout';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { RegisterPage } from '@/features/auth/pages/RegisterPage';
+import { DestinationsPage } from '@/features/destinations/pages/DestinationsPage';
+import { DestinationDetailPage } from '@/features/destinations/pages/DestinationDetailPage';
+import { HomePage } from '@/features/home/pages/HomePage';
+import { BuildMyTripPage } from '@/features/trip-planning';
 
 /**
  * Application router.
@@ -21,23 +25,14 @@ export function AppRouter() {
           <Route path="/auth/register" element={<RegisterPage />} />
         </Route>
 
+
+
         {/* Main application routes */}
         <Route element={<RootLayout />}>
-          <Route
-            path="/"
-            element={
-              <div className="flex min-h-[60vh] items-center justify-center">
-                <div className="text-center">
-                  <h1 className="font-heading text-5xl font-bold text-accent">
-                    Aurevia Travels
-                  </h1>
-                  <p className="mt-4 font-body text-lg text-muted-foreground">
-                    Travel, Your Way — Coming Soon
-                  </p>
-                </div>
-              </div>
-            }
-          />
+          <Route path="/destinations" element={<DestinationsPage />} />
+          <Route path="/destinations/:slug" element={<DestinationDetailPage />} />
+          <Route path="/build-my-trip" element={<BuildMyTripPage />} />
+          <Route path="/" element={<HomePage />} />
         </Route>
 
         {/* Catch-all redirect */}

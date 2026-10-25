@@ -14,6 +14,13 @@ import { NotFoundError } from './core/errors/index.js';
 // ── Route imports ──────────────────────────────────────────
 import healthRoutes from './modules/health/health.routes.js';
 import authRoutes from './modules/auth/auth.routes.js';
+import destinationRoutes from './modules/destinations/destination.routes.js';
+import placeRoutes from './modules/places/place.routes.js';
+import hotelRoutes from './modules/hotels/hotel.routes.js';
+import roomRoutes from './modules/hotels/room.routes.js';
+import dashboardRoutes from './modules/dashboard/dashboard.routes.js';
+import userRoutes from './modules/users/user.routes.js';
+import inquiryRoutes from './modules/inquiries/inquiry.routes.js';
 
 // ─── Express App ───────────────────────────────────────────
 
@@ -24,8 +31,12 @@ const app = express();
 // Request ID — must be first for correlation
 app.use(requestId);
 
-// Security headers
-app.use(helmet());
+// Security headers — allow cross-origin media delivery for local & cloud assets
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }),
+);
 
 // CORS
 app.use(
@@ -33,7 +44,7 @@ app.use(
     origin: env.corsOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Requested-With'],
   }),
 );
 
@@ -68,7 +79,7 @@ app.use(
     autoLogging: {
       ignore: (req) => {
         // Don't log health check spam
-        return (req as express.Request).url === `/api/${env.apiVersion}/health`;
+        return (req as express.Request).url.includes('/health');
       },
     },
     customProps: (req) => ({
@@ -77,12 +88,25 @@ app.use(
   }),
 );
 
+// ── Media Static Serving (Development / Local Provider) ───
+import path from 'path';
+app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
+
 // ── API Routes ─────────────────────────────────────────────
 
 const apiPrefix = `/api/${env.apiVersion}`;
 
+// Root-level health probe for hosting platforms (Render, AWS ALB, K8s)
+app.use('/health', healthRoutes);
 app.use(`${apiPrefix}/health`, healthRoutes);
 app.use(`${apiPrefix}/auth`, authRoutes);
+app.use(`${apiPrefix}/destinations`, destinationRoutes);
+app.use(`${apiPrefix}/places`, placeRoutes);
+app.use(`${apiPrefix}/hotels`, hotelRoutes);
+app.use(`${apiPrefix}/rooms`, roomRoutes);
+app.use(`${apiPrefix}/dashboard`, dashboardRoutes);
+app.use(`${apiPrefix}/users`, userRoutes);
+app.use(`${apiPrefix}/inquiries`, inquiryRoutes);
 
 // ── 404 handler ────────────────────────────────────────────
 
