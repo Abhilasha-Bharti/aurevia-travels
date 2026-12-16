@@ -25,9 +25,13 @@ export const setAccessToken = (token: string | null) => {
   currentToken = token;
 };
 
-// Exclude refresh endpoint from automatic retry to prevent loops
+// Exclude auth login/refresh endpoints from automatic retry to prevent loops
 const isRefreshRequest = (config: InternalAxiosRequestConfig) => {
-  return config.url === '/auth/refresh' || config.url === '/auth/login';
+  return (
+    config.url === '/auth/refresh' ||
+    config.url === '/auth/login' ||
+    config.url === '/auth/admin/login'
+  );
 };
 
 adminApiClient.interceptors.request.use((config) => {

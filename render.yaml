@@ -38,6 +38,14 @@ services:
         value: "604800"
       - key: CORS_ORIGINS
         sync: false
+      # Cross-origin HTTPS staging cookies (Client/Admin/API on separate .onrender.com hosts).
+      # If switched to same-site custom subdomains (e.g. .aurevia.com), use lax + REFRESH_COOKIE_DOMAIN.
+      - key: TRUST_PROXY
+        value: "1"
+      - key: REFRESH_COOKIE_SAMESITE
+        value: "none"
+      - key: REFRESH_COOKIE_SECURE
+        value: "true"
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

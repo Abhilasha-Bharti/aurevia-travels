@@ -14,7 +14,7 @@ export const listPlaces = async (req: Request, res: Response, next: NextFunction
 
 export const listPlacesAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await placeService.listPlaces(req.query as any);
+    const result = await placeService.listPlacesAdmin(req.query as any);
     res.json({ success: true, ...result });
   } catch (error) {
     next(error);

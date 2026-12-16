@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import type { IMedia } from '@aurevia/shared-types';
 import * as destinationApi from '../api/destination.api';
+import { resolveMediaUrl } from '@/lib/media-utils';
 
 interface MediaManagerProps {
   destinationId: string;
@@ -542,7 +543,7 @@ export function MediaManager({ destinationId }: MediaManagerProps) {
                     {isVideo ? (
                       item.thumbnailUrl ? (
                         <img
-                          src={item.thumbnailUrl}
+                          src={resolveMediaUrl(item.thumbnailUrl)}
                           alt={item.alt || 'Video poster'}
                           className="h-full w-full object-cover"
                         />
@@ -553,7 +554,7 @@ export function MediaManager({ destinationId }: MediaManagerProps) {
                       )
                     ) : (
                       <img
-                        src={item.url}
+                        src={resolveMediaUrl(item.url)}
                         alt={item.alt || 'Destination asset'}
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
@@ -719,14 +720,14 @@ export function MediaManager({ destinationId }: MediaManagerProps) {
 
             {previewMedia.type === 'video' ? (
               <video
-                src={previewMedia.url}
+                src={resolveMediaUrl(previewMedia.url)}
                 controls
                 autoPlay
                 className="max-h-[75vh] w-full rounded-lg bg-black shadow-2xl"
               />
             ) : (
               <img
-                src={previewMedia.url}
+                src={resolveMediaUrl(previewMedia.url)}
                 alt={previewMedia.alt}
                 className="max-h-[75vh] w-auto max-w-full rounded-lg object-contain shadow-2xl"
               />

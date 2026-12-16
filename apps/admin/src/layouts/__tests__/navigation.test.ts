@@ -3,6 +3,20 @@ import { Permission } from '@aurevia/shared-types';
 import { ADMIN_NAV_GROUPS, getHeaderTitle } from '../AdminShell';
 
 describe('Admin Navigation & Inventory Routes', () => {
+  it('registers Customer Inquiries nav group with Trip Inquiries', () => {
+    const inquiryGroup = ADMIN_NAV_GROUPS.find((group) => group.title === 'Customer Inquiries');
+    expect(inquiryGroup).toBeDefined();
+
+    const items = inquiryGroup?.items ?? [];
+    expect(items).toHaveLength(1);
+
+    expect(items[0]).toEqual({
+      name: 'Trip Inquiries',
+      path: '/inquiries',
+      requiredPermission: Permission.LEADS_READ,
+    });
+  });
+
   it('registers Travel Inventory nav group with Destinations, Places, and Hotels', () => {
     const travelGroup = ADMIN_NAV_GROUPS.find((group) => group.title === 'Travel Inventory');
     expect(travelGroup).toBeDefined();
@@ -31,6 +45,7 @@ describe('Admin Navigation & Inventory Routes', () => {
 
   it('correctly maps route paths to header titles', () => {
     expect(getHeaderTitle('/dashboard')).toBe('Overview');
+    expect(getHeaderTitle('/inquiries')).toBe('Trip Inquiries');
     expect(getHeaderTitle('/destinations')).toBe('Destinations');
     expect(getHeaderTitle('/destinations/new')).toBe('Destinations');
     expect(getHeaderTitle('/destinations/123/edit')).toBe('Destinations');

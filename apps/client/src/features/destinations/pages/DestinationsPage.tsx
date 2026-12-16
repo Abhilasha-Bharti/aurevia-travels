@@ -209,9 +209,9 @@ export function DestinationsPage() {
                   : null;
 
                 return (
-                  <SlideUp key={d.id} delay={index * 0.08}>
+                  <SlideUp key={d.id || (d as any)._id || index} delay={index * 0.08}>
                     <Link to={`/destinations/${d.slug}`} className="group block h-full">
-                      <Card className="flex h-full flex-col overflow-hidden border-border/60 bg-card transition-all duration-300 hover:border-primary/40 hover:shadow-lg">
+                      <Card className="flex h-full flex-col overflow-hidden border-border/60 bg-card transition-all duration-300 hover:border-accent/40 hover:shadow-lg">
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-secondary">
                           {(() => {
                             const cover = getDestinationCoverImage(d);
@@ -226,7 +226,7 @@ export function DestinationsPage() {
                                   />
                                 ) : cover.type === 'video' ? (
                                   <div className="flex h-full w-full items-center justify-center bg-slate-950 text-white">
-                                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0B2345]/90 text-[#D4AF37] ring-1 ring-[#D4AF37]/50">
+                                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0B2345]/90 text-accent ring-1 ring-accent/50">
                                       ▶
                                     </div>
                                   </div>
@@ -239,7 +239,7 @@ export function DestinationsPage() {
                                   />
                                 )}
                                 {cover.type === 'video' && (
-                                  <div className="absolute top-4 right-4 z-10 flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[10px] font-bold text-[#D4AF37] backdrop-blur-xs">
+                                  <div className="absolute top-4 right-4 z-10 flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[10px] font-bold text-accent backdrop-blur-xs">
                                     <span>▶ VIDEO</span>
                                   </div>
                                 )}
@@ -247,7 +247,7 @@ export function DestinationsPage() {
                             ) : (
                               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0B2345] to-[#123363] p-6 text-center text-primary-foreground">
                                 <div className="space-y-2">
-                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-primary">
+                                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-accent">
                                     <MapPin className="h-6 w-6" />
                                   </div>
                                   <p className="font-heading text-lg font-semibold tracking-wide text-white">
@@ -278,11 +278,11 @@ export function DestinationsPage() {
 
                         <CardContent className="flex flex-1 flex-col p-6">
                           {locationLabel && (
-                            <p className="mb-1 text-xs font-medium uppercase tracking-wider text-primary">
+                            <p className="mb-1 text-xs font-medium uppercase tracking-wider text-accent">
                               {locationLabel}
                             </p>
                           )}
-                          <h3 className="font-heading text-2xl font-bold text-foreground transition-colors group-hover:text-primary">
+                          <h3 className="font-heading text-2xl font-bold text-foreground transition-colors group-hover:text-accent">
                             {d.name}
                           </h3>
                           {d.shortDescription && (

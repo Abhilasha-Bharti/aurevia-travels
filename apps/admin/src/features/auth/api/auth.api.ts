@@ -13,7 +13,7 @@ export interface RefreshResponse {
 
 export const authApi = {
   login: async (credentials: LoginInput) => {
-    const { data } = await adminApiClient.post<{ data: AuthResponse }>('/auth/login', credentials);
+    const { data } = await adminApiClient.post<{ data: AuthResponse }>('/auth/admin/login', credentials);
     return data.data;
   },
 
@@ -28,7 +28,7 @@ export const authApi = {
   },
 
   getCurrentUser: async () => {
-    const { data } = await adminApiClient.get<{ data: AuthUser }>('/auth/me');
+    const { data } = await adminApiClient.get<{ data: AuthUser }>('/auth/admin/me');
     return data.data;
   },
 

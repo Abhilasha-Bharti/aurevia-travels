@@ -40,15 +40,25 @@ apiClient.interceptors.request.use((config) => {
 
 // ── Response interceptor: handle 401 + auto-refresh ────────
 
-let isRefreshing = false;
-let refreshSubscribers: Array<(token: string) => void> = [];
+interface RefreshSubscriber {
+  resolve: (token: string) => void;
+  reject: (error: unknown) => void;
+}
 
-function subscribeTokenRefresh(callback: (token: string) => void) {
-  refreshSubscribers.push(callback);
+let isRefreshing = false;
+let refreshSubscribers: RefreshSubscriber[] = [];
+
+function subscribeTokenRefresh(resolve: (token: string) => void, reject: (error: unknown) => void) {
+  refreshSubscribers.push({ resolve, reject });
 }
 
 function onTokenRefreshed(token: string) {
-  refreshSubscribers.forEach((cb) => cb(token));
+  refreshSubscribers.forEach((sub) => sub.resolve(token));
+  refreshSubscribers = [];
+}
+
+function onTokenRefreshFailed(error: unknown) {
+  refreshSubscribers.forEach((sub) => sub.reject(error));
   refreshSubscribers = [];
 }
 
@@ -56,8 +66,11 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    if (!originalRequest) {
+      return Promise.reject(error);
+    }
 
-    // Don't retry auth endpoints or already-retried requests
+    // 1. Don't retry non-401s, already-retried requests, or auth endpoints
     if (
       error.response?.status !== 401 ||
       originalRequest._retry ||
@@ -66,17 +79,37 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    // 2. Identify anonymous public requests.
+    // If the request never had an Authorization header and no user is authenticated in state,
+    // this is an anonymous visitor call. Never attempt token refresh or force a login redirect.
+    const hadAuthHeader = Boolean(
+      originalRequest.headers?.Authorization ||
+      originalRequest.headers?.authorization
+    );
+    const { accessToken, isAuthenticated } = store.getState().auth;
+
+    if (!hadAuthHeader && !accessToken && !isAuthenticated) {
+      return Promise.reject(error);
+    }
+
+    // 3. Prevent redirect and refresh loops
+    originalRequest._retry = true;
+
+    // 4. Queue concurrent requests while token is actively refreshing
     if (isRefreshing) {
-      // Queue the request until the token is refreshed
-      return new Promise((resolve) => {
-        subscribeTokenRefresh((token: string) => {
-          originalRequest.headers.Authorization = `Bearer ${token}`;
-          resolve(apiClient(originalRequest));
-        });
+      return new Promise((resolve, reject) => {
+        subscribeTokenRefresh(
+          (token: string) => {
+            originalRequest.headers.Authorization = `Bearer ${token}`;
+            resolve(apiClient.request(originalRequest));
+          },
+          (err: unknown) => {
+            reject(err);
+          }
+        );
       });
     }
 
-    originalRequest._retry = true;
     isRefreshing = true;
 
     try {
@@ -84,12 +117,25 @@ apiClient.interceptors.response.use(
       isRefreshing = false;
       onTokenRefreshed(result.accessToken);
       originalRequest.headers.Authorization = `Bearer ${result.accessToken}`;
-      return apiClient(originalRequest);
-    } catch {
+      return apiClient.request(originalRequest);
+    } catch (refreshErr) {
       isRefreshing = false;
-      refreshSubscribers = [];
-      // Redirect to login on refresh failure
-      window.location.href = '/auth/login';
+      onTokenRefreshFailed(refreshErr);
+
+      // Safe navigation: only redirect to login if not already on a public or auth page
+      if (typeof window !== 'undefined' && window.location) {
+        const currentPath = window.location.pathname || '';
+        const isPublicOrAuthPage =
+          currentPath.startsWith('/auth') ||
+          currentPath === '/' ||
+          currentPath.startsWith('/destinations') ||
+          currentPath.startsWith('/build-my-trip');
+
+        if (!isPublicOrAuthPage) {
+          window.location.href = '/auth/login';
+        }
+      }
+
       return Promise.reject(error);
     }
   },

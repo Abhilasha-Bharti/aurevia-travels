@@ -7,14 +7,19 @@ import { Place } from '../places/place.model.js';
 import { NotFoundError, ValidationError } from '../../core/errors/index.js';
 import type { CreateHotelInput, UpdateHotelInput, HotelQueryInput, CreateRoomInput, UpdateRoomInput, RoomQueryInput } from '@aurevia/validation';
 
-export async function listHotels(query: HotelQueryInput) {
-  const { page, limit, search, destinationId, placeId, category, sortBy, sortOrder } = query;
+async function queryHotels(query: HotelQueryInput, { publicOnly }: { publicOnly: boolean }) {
+  const { page, limit, search, destinationId, placeId, category, status, sortBy, sortOrder } = query;
   const skip = (page - 1) * limit;
 
-  const filter: Record<string, unknown> = { status: 'published' };
+  const filter: Record<string, unknown> = {};
+  if (publicOnly) {
+    // Public routes always expose published hotels regardless of query params
+    filter.status = 'published';
+  } else if (status) {
+    filter.status = status;
+  }
   if (destinationId) filter.destinationId = destinationId;
   if (placeId) filter.placeId = placeId;
-  // status is forced to published, ignoring query.status
   if (category) filter.category = category;
   if (search) {
     filter.$text = { $search: search };
@@ -43,6 +48,14 @@ export async function listHotels(query: HotelQueryInput) {
       hasPrev: page > 1,
     },
   };
+}
+
+export async function listHotels(query: HotelQueryInput) {
+  return queryHotels(query, { publicOnly: true });
+}
+
+export async function listHotelsAdmin(query: HotelQueryInput) {
+  return queryHotels(query, { publicOnly: false });
 }
 
 export async function getHotelBySlug(slug: string): Promise<IHotelDocument> {
@@ -115,12 +128,23 @@ export async function archiveHotel(id: string): Promise<void> {
 
 // ─── Rooms ──────────────────────────────────────────────────
 
-export async function listRooms(hotelId: string, query: RoomQueryInput) {
+async function queryRooms(hotelId: string, query: RoomQueryInput, { publicOnly }: { publicOnly: boolean }) {
+  if (publicOnly) {
+    const parentHotel = await Hotel.findOne({ _id: hotelId, status: 'published' }).exec();
+    if (!parentHotel) {
+      throw new NotFoundError('Hotel');
+    }
+  }
+
   const { page, limit, status } = query;
   const skip = (page - 1) * limit;
 
   const filter: Record<string, unknown> = { hotelId };
-  if (status) filter.status = status;
+  if (publicOnly) {
+    filter.status = 'published';
+  } else if (status) {
+    filter.status = status;
+  }
 
   const [data, total] = await Promise.all([
     Room.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).exec(),
@@ -130,7 +154,25 @@ export async function listRooms(hotelId: string, query: RoomQueryInput) {
   return { data, pagination: { page, limit, total, totalPages: Math.ceil(total / limit), hasNext: page * limit < total, hasPrev: page > 1 } };
 }
 
+export async function listRooms(hotelId: string, query: RoomQueryInput) {
+  return queryRooms(hotelId, query, { publicOnly: true });
+}
+
+export async function listRoomsAdmin(hotelId: string, query: RoomQueryInput) {
+  return queryRooms(hotelId, query, { publicOnly: false });
+}
+
 export async function getRoomById(id: string): Promise<IRoomDocument> {
+  const room = await Room.findOne({ _id: id, status: 'published' }).exec();
+  if (!room) throw new NotFoundError('Room');
+
+  const parentHotel = await Hotel.findOne({ _id: room.hotelId, status: 'published' }).exec();
+  if (!parentHotel) throw new NotFoundError('Room');
+
+  return room;
+}
+
+export async function getRoomByIdAdmin(id: string): Promise<IRoomDocument> {
   const room = await Room.findById(id).exec();
   if (!room) throw new NotFoundError('Room');
   return room;
@@ -160,7 +202,7 @@ export async function archiveRoom(id: string): Promise<void> {
 }
 
 
-import { cloudinaryProvider } from '../../core/media/providers/cloudinary.js';
+import { getMediaStorageProvider } from '../../core/media/index.js';
 // ─── Hotel Media Service ─────────────────────────────
 
 import type {
@@ -222,8 +264,10 @@ export async function uploadHotelMedia(
     throw new NotFoundError('Hotel');
   }
 
-  // Upload to external provider
-  const uploaded = await cloudinaryProvider.upload({
+  const storageProvider = getMediaStorageProvider();
+
+  // Upload to configured storage provider
+  const uploaded = await storageProvider.upload({
     buffer,
     mimetype,
     originalname,
@@ -242,17 +286,30 @@ export async function uploadHotelMedia(
   hotel.media.push({
     url: uploaded.url,
     providerId: uploaded.providerId,
-    type: 'image',
+    type: uploaded.type || 'image',
+    thumbnailUrl: uploaded.thumbnailUrl,
     alt: '', // Will be updated by user later
     order: maxOrder + 1,
     isPrimary: shouldBePrimary,
   } as any);
 
-  await hotel.save();
+  try {
+    await hotel.save();
+  } catch (err) {
+    try {
+      await storageProvider.delete(uploaded.providerId);
+    } catch (cleanupErr) {
+      logger.warn(
+        { cleanupErr, providerId: uploaded.providerId },
+        'Failed to delete orphaned asset during DB error recovery',
+      );
+    }
+    throw err;
+  }
 
   const added = hotel.media[hotel.media.length - 1]!;
   logger.info(
-    { hotelId, mediaId: added._id, providerId: uploaded.providerId },
+    { hotelId, mediaId: added._id, providerId: uploaded.providerId, provider: storageProvider.name },
     'Hotel media uploaded and added',
   );
 
@@ -411,11 +468,12 @@ export async function deleteHotelMedia(
 
   logger.info({ hotelId, mediaId }, 'Hotel media removed from database');
 
-  // 2. Delete from external provider if applicable
+  // 2. Delete from storage provider if applicable
   if (providerId) {
     try {
-      await cloudinaryProvider.delete(providerId);
-      logger.info({ providerId }, 'Hotel media deleted from storage provider');
+      const storageProvider = getMediaStorageProvider();
+      await storageProvider.delete(providerId);
+      logger.info({ providerId, provider: storageProvider.name }, 'Hotel media deleted from storage provider');
     } catch (error) {
       // Don't fail the request if the provider deletion fails, as the DB is already updated
       logger.error({ error, providerId }, 'Failed to delete media from storage provider');

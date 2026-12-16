@@ -31,6 +31,7 @@ import { Hotel } from '../hotel.model.js';
 import { Destination } from '../../destinations/destination.model.js';
 import {
   listHotels,
+  listHotelsAdmin,
   createHotel,
   archiveHotel,
 } from '../hotel.service.js';
@@ -70,6 +71,43 @@ describe('Hotel Service', () => {
 
       await listHotels({ page: 1, limit: 10, sortBy: 'name', sortOrder: 'asc' });
       expect(Hotel.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'published' }));
+    });
+
+    it('should ignore draft query status on public listHotels and force published', async () => {
+      const findMock = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValueOnce([]),
+      };
+      vi.mocked(Hotel.find).mockReturnValue(findMock as never);
+      vi.mocked(Hotel.countDocuments).mockReturnValue({
+        exec: vi.fn().mockResolvedValueOnce(0),
+      } as never);
+
+      await listHotels({ page: 1, limit: 10, status: 'draft', sortBy: 'name', sortOrder: 'asc' });
+      expect(Hotel.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'published' }));
+    });
+  });
+
+  describe('listHotelsAdmin', () => {
+    it('should return all statuses when no status filter is passed and allow filtering by draft', async () => {
+      const findMock = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValueOnce([mockHotel]),
+      };
+      vi.mocked(Hotel.find).mockReturnValue(findMock as never);
+      vi.mocked(Hotel.countDocuments).mockReturnValue({
+        exec: vi.fn().mockResolvedValueOnce(1),
+      } as never);
+
+      await listHotelsAdmin({ page: 1, limit: 10, sortBy: 'name', sortOrder: 'asc' });
+      expect(Hotel.find).toHaveBeenCalledWith({});
+
+      await listHotelsAdmin({ page: 1, limit: 10, status: 'draft', sortBy: 'name', sortOrder: 'asc' });
+      expect(Hotel.find).toHaveBeenCalledWith({ status: 'draft' });
     });
   });
 

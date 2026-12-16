@@ -47,7 +47,7 @@ export async function getPlaceBySlug(slug: string): Promise<IPlace> {
  * Public country list.
  */
 export async function listCountries(): Promise<ICountry[]> {
-  const response = await apiClient.get<SingleResponse<ICountry[]>>('/places/countries');
+  const response = await apiClient.get<SingleResponse<ICountry[]>>('/destinations/countries');
   return response.data.data;
 }
 
@@ -56,7 +56,7 @@ export async function listCountries(): Promise<ICountry[]> {
  */
 export async function listRegions(countryId?: string): Promise<IRegion[]> {
   const response = await apiClient.get<SingleResponse<IRegion[]>>(
-    '/places/regions',
+    '/destinations/regions',
     { params: countryId ? { countryId } : {} },
   );
   return response.data.data;

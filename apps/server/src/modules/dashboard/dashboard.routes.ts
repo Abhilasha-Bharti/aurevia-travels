@@ -7,11 +7,11 @@ import { Permission } from '@aurevia/shared-types';
 const router = Router();
 const controller = new DashboardController();
 
-// Dashboard requires REPORTS_READ permission to prevent customer access
+// Dashboard overview requires DASHBOARD_READ permission (accessible by operational and executive staff, restricted from customers)
 router.get(
   '/overview',
   authenticate,
-  authorize(Permission.REPORTS_READ),
+  authorize(Permission.DASHBOARD_READ),
   controller.getOverview
 );
 

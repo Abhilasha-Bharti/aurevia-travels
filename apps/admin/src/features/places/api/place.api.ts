@@ -87,7 +87,7 @@ export async function archivePlace(id: string): Promise<void> {
 // ─── Country API calls ──────────────────────────────────────
 
 export async function listCountries(): Promise<ICountry[]> {
-  const response = await adminApiClient.get<SingleResponse<ICountry[]>>('/places/countries');
+  const response = await adminApiClient.get<SingleResponse<ICountry[]>>('/destinations/countries');
   return response.data.data;
 }
 
@@ -97,7 +97,7 @@ export async function createCountry(data: {
   slug: string;
 }): Promise<ICountry> {
   const response = await adminApiClient.post<SingleResponse<ICountry>>(
-    '/places/countries',
+    '/destinations/countries',
     data,
   );
   return response.data.data;
@@ -107,7 +107,7 @@ export async function createCountry(data: {
 
 export async function listRegions(countryId?: string): Promise<IRegion[]> {
   const response = await adminApiClient.get<SingleResponse<IRegion[]>>(
-    '/places/regions',
+    '/destinations/regions',
     { params: countryId ? { countryId } : {} },
   );
   return response.data.data;
@@ -120,7 +120,7 @@ export async function createRegion(data: {
   description?: string;
 }): Promise<IRegion> {
   const response = await adminApiClient.post<SingleResponse<IRegion>>(
-    '/places/regions',
+    '/destinations/regions',
     data,
   );
   return response.data.data;

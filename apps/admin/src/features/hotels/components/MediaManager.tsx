@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { IMedia } from '@aurevia/shared-types';
 import * as hotelApi from '../api/hotel.api';
+import { resolveMediaUrl } from '@/lib/media-utils';
 
 interface MediaManagerProps {
   hotelId: string;
@@ -200,7 +201,7 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
               {/* Image */}
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-100">
                 <img
-                  src={item.url}
+                  src={resolveMediaUrl(item.url)}
                   alt={item.alt || 'Hotel image'}
                   className="h-full w-full object-cover"
                   onError={(e) => {

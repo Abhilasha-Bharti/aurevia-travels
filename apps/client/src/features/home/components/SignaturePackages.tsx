@@ -1,54 +1,129 @@
+import { Link } from 'react-router-dom';
 import { Container } from '../../../components/ui/Container';
 import { Button } from '../../../components/ui/Button';
-import { FadeIn } from '../../../components/animation/FadeIn';
 import { SlideUp } from '../../../components/animation/SlideUp';
+import { STATIC_IMAGES } from '../../../config/images';
+import { ArrowRight } from 'lucide-react';
 
-const PACKAGES = [
-  { id: 'pkg-1', title: 'Honeymoon', desc: 'Romantic getaways tailored for two.' },
-  { id: 'pkg-2', title: 'Family', desc: 'Memorable trips for all generations.' },
-  { id: 'pkg-3', title: 'Adventure', desc: 'Thrilling expeditions and active travel.' },
-  { id: 'pkg-4', title: 'Wellness', desc: 'Restorative escapes for mind and body.' },
-  { id: 'pkg-5', title: 'Group', desc: 'Seamless journeys for large parties.' }
+const SIGNATURE_COLLECTIONS = [
+  {
+    id: 'collection-signature',
+    category: 'Aurevia Signature',
+    title: 'Himalayan Valleys & Alpine Lakes',
+    focus: 'Kashmir, Ladakh & Mountain Sanctuaries',
+    description:
+      'Designed around scenic mountain drives, boutique heritage stays, and calm private pacing across high-altitude valleys.',
+    image: STATIC_IMAGES.travelStyles.himalayan,
+  },
+  {
+    id: 'collection-romance',
+    category: 'Couples & Family',
+    title: 'Private Retreats & Heritage Trails',
+    focus: 'Tailored Stays & Thoughtful Transfers',
+    description:
+      'Curated rooms, unhurried sightseeing, and local cultural hosts tailored around your party size and comfort level.',
+    image: STATIC_IMAGES.travelStyles.retreat,
+  },
+  {
+    id: 'collection-culture',
+    category: 'Custom Curated',
+    title: 'Cultural & Offbeat Sanctuaries',
+    focus: 'Living Traditions & Quiet Landscapes',
+    description:
+      'Custom itineraries built around historic landmarks, artisanal communities, and lesser-visited scenic escapes.',
+    image: STATIC_IMAGES.travelStyles.heritage,
+  },
 ];
 
 export function SignaturePackages() {
   return (
-    <section className="py-32 bg-[#051124]">
+    <section
+      id="packages"
+      className="py-20 sm:py-24 bg-white text-[#171A20] border-b border-[#ECE6DB] scroll-mt-20"
+    >
       <Container>
-        <div className="flex flex-col lg:flex-row gap-20 items-center">
-          
-          <div className="lg:w-1/3">
-            <FadeIn>
-              <span className="text-primary font-bold tracking-[0.2em] uppercase text-sm mb-4 block">Aurevia Signature</span>
-              <h2 className="font-heading text-4xl sm:text-5xl font-bold text-white mb-6">
-                Curated Packages
-              </h2>
-              <p className="text-lg text-white/60 leading-relaxed font-light mb-10">
-                Sometimes you just want the experts to handle everything. Our Signature Packages 
-                are pre-curated premium journeys designed around specific travel styles, ready to be 
-                booked instantly.
-              </p>
-              <Button variant="outline" className="rounded-none px-8 h-12 border-white/20 text-white hover:bg-white/10 opacity-80 cursor-default" aria-disabled="true">
-                EXPLORE PACKAGES
-                <span className="ml-3 rounded-sm bg-primary/20 px-2 py-0.5 text-[10px] uppercase text-primary tracking-widest">Soon</span>
-              </Button>
-            </FadeIn>
+        <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 sm:mb-14 gap-6">
+          <div className="max-w-2xl">
+            <span className="mb-2.5 inline-block text-xs font-semibold uppercase tracking-[0.25em] text-[#B8952A]">
+              Signature Journeys
+            </span>
+            <h2 className="font-heading text-3xl sm:text-5xl font-bold text-[#0B2345] tracking-tight leading-[1.12]">
+              Journeys Curated for You
+            </h2>
+            <div className="mt-4 h-[2px] w-16 bg-[#D4AF37]" aria-hidden="true" />
+            <p className="mt-4 text-base sm:text-lg text-[#52565E] leading-relaxed">
+              Thoughtfully designed travel experiences, bringing together destinations, stays and memorable moments. Our curated package catalogue is prepared bespoke per inquiry around live regional availability.
+            </p>
           </div>
+          <Button
+            asChild
+            variant="outline"
+            className="hidden md:inline-flex rounded-none border-[#0B2345]/25 bg-transparent text-[#0B2345] hover:bg-[#0B2345] hover:text-white tracking-[0.18em] uppercase text-xs font-semibold px-6 h-11 transition-colors"
+          >
+            <Link to="/build-my-trip">
+              Plan a Custom Package <ArrowRight className="ml-2 h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
+        </div>
 
-          <div className="lg:w-2/3 grid grid-cols-1 sm:grid-cols-2 gap-px bg-white/10 w-full p-px">
-            {PACKAGES.map((pkg, idx) => (
-              <SlideUp key={pkg.id} delay={idx * 0.1}>
-                <div className="bg-[#051124] p-10 h-full group cursor-default transition-colors hover:bg-white/5">
-                  <h4 className="font-heading text-2xl font-bold text-white mb-3 group-hover:text-primary transition-colors">{pkg.title}</h4>
-                  <p className="text-white/50 text-sm">{pkg.desc}</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
+          {SIGNATURE_COLLECTIONS.map((item, idx) => (
+            <SlideUp key={item.id} delay={idx * 0.06}>
+              <article className="group flex h-full flex-col border border-[#E5DFD3] bg-[#F8F6F0] transition-all duration-300 hover:border-[#D4AF37] hover:shadow-lg">
+                <div className="relative h-60 w-full overflow-hidden bg-[#0B2345]">
+                  <img
+                    src={item.image.src}
+                    alt={item.image.alt}
+                    width={640}
+                    height={420}
+                    loading="lazy"
+                    decoding="async"
+                    className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#051124]/65 via-transparent to-transparent" />
+                  <span className="absolute bottom-4 left-4 bg-[#0B2345]/90 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-accent">
+                    {item.category}
+                  </span>
                 </div>
-              </SlideUp>
-            ))}
-            <div className="bg-[#051124] p-10 h-full flex items-center justify-center opacity-50">
-              <span className="text-white/30 text-xs font-bold tracking-widest uppercase">More Coming Soon</span>
-            </div>
-          </div>
 
+                <div className="flex flex-1 flex-col p-6 sm:p-7">
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8A8175] mb-1.5">
+                    {item.focus}
+                  </p>
+                  <h3 className="font-heading text-2xl font-bold text-[#0B2345] mb-3 leading-snug">
+                    {item.title}
+                  </h3>
+                  <p className="text-sm text-[#52565E] leading-relaxed mb-6 flex-1">
+                    {item.description}
+                  </p>
+
+                  <div className="pt-4 border-t border-[#E5DFD3] flex items-center justify-between">
+                    <span className="text-xs font-medium text-[#8A8175]">
+                      Tailored Pricing Upon Inquiry
+                    </span>
+                    <Link
+                      to="/build-my-trip"
+                      className="inline-flex items-center text-xs font-semibold uppercase tracking-[0.16em] text-[#0B2345] hover:text-[#957A22] transition-colors"
+                    >
+                      Request Itinerary <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            </SlideUp>
+          ))}
+        </div>
+
+        <div className="mt-10 flex md:hidden justify-center">
+          <Button
+            asChild
+            variant="outline"
+            className="w-full sm:w-auto rounded-none border-[#0B2345]/30 text-[#0B2345] hover:bg-[#0B2345] hover:text-white tracking-[0.18em] uppercase text-xs font-semibold h-12 px-8"
+          >
+            <Link to="/build-my-trip">
+              Plan a Custom Package <ArrowRight className="ml-2 h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
         </div>
       </Container>
     </section>

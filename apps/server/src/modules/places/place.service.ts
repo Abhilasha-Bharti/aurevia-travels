@@ -5,13 +5,18 @@ import { Destination } from '../destinations/destination.model.js';
 import { NotFoundError, ValidationError } from '../../core/errors/index.js';
 import type { CreatePlaceInput, UpdatePlaceInput, PlaceQueryInput } from '@aurevia/validation';
 
-export async function listPlaces(query: PlaceQueryInput) {
-  const { page, limit, search, destinationId, type, sortBy, sortOrder } = query;
+async function queryPlaces(query: PlaceQueryInput, { publicOnly }: { publicOnly: boolean }) {
+  const { page, limit, search, destinationId, type, status, sortBy, sortOrder } = query;
   const skip = (page - 1) * limit;
 
-  const filter: Record<string, unknown> = { status: 'published' };
+  const filter: Record<string, unknown> = {};
+  if (publicOnly) {
+    // Public routes always expose published places regardless of query params
+    filter.status = 'published';
+  } else if (status) {
+    filter.status = status;
+  }
   if (destinationId) filter.destinationId = destinationId;
-  // status is forced to published, ignoring query.status
   if (type) filter.type = type;
   if (search) {
     filter.$text = { $search: search };
@@ -40,6 +45,14 @@ export async function listPlaces(query: PlaceQueryInput) {
       hasPrev: page > 1,
     },
   };
+}
+
+export async function listPlaces(query: PlaceQueryInput) {
+  return queryPlaces(query, { publicOnly: true });
+}
+
+export async function listPlacesAdmin(query: PlaceQueryInput) {
+  return queryPlaces(query, { publicOnly: false });
 }
 
 export async function getPlaceBySlug(slug: string): Promise<IPlaceDocument> {
@@ -94,7 +107,7 @@ export async function archivePlace(id: string): Promise<void> {
 }
 
 
-import { cloudinaryProvider } from '../../core/media/providers/cloudinary.js';
+import { getMediaStorageProvider } from '../../core/media/index.js';
 // ─── Place Media Service ─────────────────────────────
 
 import type {
@@ -156,8 +169,10 @@ export async function uploadPlaceMedia(
     throw new NotFoundError('Place');
   }
 
-  // Upload to external provider
-  const uploaded = await cloudinaryProvider.upload({
+  const storageProvider = getMediaStorageProvider();
+
+  // Upload to configured storage provider
+  const uploaded = await storageProvider.upload({
     buffer,
     mimetype,
     originalname,
@@ -176,17 +191,30 @@ export async function uploadPlaceMedia(
   place.media.push({
     url: uploaded.url,
     providerId: uploaded.providerId,
-    type: 'image',
+    type: uploaded.type || 'image',
+    thumbnailUrl: uploaded.thumbnailUrl,
     alt: '', // Will be updated by user later
     order: maxOrder + 1,
     isPrimary: shouldBePrimary,
   } as any);
 
-  await place.save();
+  try {
+    await place.save();
+  } catch (err) {
+    try {
+      await storageProvider.delete(uploaded.providerId);
+    } catch (cleanupErr) {
+      logger.warn(
+        { cleanupErr, providerId: uploaded.providerId },
+        'Failed to delete orphaned asset during DB error recovery',
+      );
+    }
+    throw err;
+  }
 
   const added = place.media[place.media.length - 1]!;
   logger.info(
-    { placeId, mediaId: added._id, providerId: uploaded.providerId },
+    { placeId, mediaId: added._id, providerId: uploaded.providerId, provider: storageProvider.name },
     'Place media uploaded and added',
   );
 
@@ -345,11 +373,12 @@ export async function deletePlaceMedia(
 
   logger.info({ placeId, mediaId }, 'Place media removed from database');
 
-  // 2. Delete from external provider if applicable
+  // 2. Delete from storage provider if applicable
   if (providerId) {
     try {
-      await cloudinaryProvider.delete(providerId);
-      logger.info({ providerId }, 'Place media deleted from storage provider');
+      const storageProvider = getMediaStorageProvider();
+      await storageProvider.delete(providerId);
+      logger.info({ providerId, provider: storageProvider.name }, 'Place media deleted from storage provider');
     } catch (error) {
       // Don't fail the request if the provider deletion fails, as the DB is already updated
       logger.error({ error, providerId }, 'Failed to delete media from storage provider');

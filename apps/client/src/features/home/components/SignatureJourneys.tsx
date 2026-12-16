@@ -13,7 +13,7 @@ export function SignatureJourneys() {
             <img 
               src={STATIC_IMAGES.services.signatureJourneys.src} 
               alt={STATIC_IMAGES.services.signatureJourneys.alt}
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-[3s] ease-out hover:scale-105"
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-3000 ease-out hover:scale-105"
               loading="lazy"
             />
           </div>

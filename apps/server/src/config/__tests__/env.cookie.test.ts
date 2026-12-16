@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isDisallowedCookieDomain,
   validateCookieConfig,
+  parseTrustProxy,
   env,
 } from '../env.js';
 
@@ -142,6 +143,27 @@ describe('Cookie & Domain Configuration Validation', () => {
     it('keeps cookie host-only by default (refreshCookieDomain is undefined)', () => {
       // In default test/dev env, refreshCookieDomain is host-only (undefined)
       expect(env.refreshCookieDomain).toBeUndefined();
+    });
+  });
+
+  describe('parseTrustProxy', () => {
+    it('defaults to 1 hop in production and 0 in development/test', () => {
+      expect(parseTrustProxy(undefined, 'production')).toBe(1);
+      expect(parseTrustProxy(undefined, 'development')).toBe(0);
+      expect(parseTrustProxy('', 'test')).toBe(0);
+    });
+
+    it('accepts explicit non-negative integers and false', () => {
+      expect(parseTrustProxy('1', 'development')).toBe(1);
+      expect(parseTrustProxy('2', 'production')).toBe(2);
+      expect(parseTrustProxy('0', 'production')).toBe(0);
+      expect(parseTrustProxy('false', 'production')).toBe(0);
+    });
+
+    it('rejects permissive true or invalid hop counts', () => {
+      expect(() => parseTrustProxy('true', 'production')).toThrow(/Invalid TRUST_PROXY/);
+      expect(() => parseTrustProxy('-1', 'production')).toThrow(/Invalid TRUST_PROXY/);
+      expect(() => parseTrustProxy('loopback', 'production')).toThrow(/Invalid TRUST_PROXY/);
     });
   });
 });

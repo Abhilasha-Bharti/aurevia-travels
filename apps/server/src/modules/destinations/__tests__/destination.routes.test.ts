@@ -295,6 +295,32 @@ describe('Destination Routes — Integration', () => {
       await request(app).get('/api/v1/destinations/admin').expect(401);
     });
 
+    it('should return 403 when customer token is used', async () => {
+      vi.mocked(verifyAccessToken).mockReturnValueOnce({
+        userId: 'user-1',
+        email: 'customer@test.com',
+        role: 'customer',
+      });
+
+      await request(app)
+        .get('/api/v1/destinations/admin')
+        .set(customerAuthHeader())
+        .expect(403);
+    });
+
+    it('should return 403 when customer token requests destination media', async () => {
+      vi.mocked(verifyAccessToken).mockReturnValueOnce({
+        userId: 'user-1',
+        email: 'customer@test.com',
+        role: 'customer',
+      });
+
+      await request(app)
+        .get('/api/v1/destinations/64a1b2c3d4e5f6a7b8c9d0e1/media')
+        .set(customerAuthHeader())
+        .expect(403);
+    });
+
     it('should return 200 with all destinations for admin', async () => {
       vi.mocked(verifyAccessToken).mockReturnValueOnce({
         userId: 'admin-1',

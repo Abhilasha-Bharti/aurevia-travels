@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { RootState } from '../../../../store';
 import { goToStep, submitPlanning, resetPlanning } from '../../store/tripPlanningSlice';
@@ -10,6 +11,7 @@ import { CheckCircle2, Edit2, AlertCircle } from 'lucide-react';
 
 export function TripReview() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const draft = useSelector((state: RootState) => state.tripPlanning.draft);
   const isSubmitted = useSelector((state: RootState) => state.tripPlanning.isSubmitted);
   const submissionResult = useSelector((state: RootState) => state.tripPlanning.submissionResult);
@@ -133,13 +135,13 @@ export function TripReview() {
   if (isSubmitted) {
     return (
       <FadeIn className="max-w-2xl mx-auto py-24 text-center">
-        <div className="w-24 h-24 bg-primary/20 rounded-full flex items-center justify-center mx-auto mb-8 border border-primary/50">
-          <CheckCircle2 className="w-12 h-12 text-primary" />
+        <div className="w-24 h-24 bg-accent/20 rounded-full flex items-center justify-center mx-auto mb-8 border border-accent/50">
+          <CheckCircle2 className="w-12 h-12 text-accent" />
         </div>
         <h2 className="font-heading text-4xl font-bold text-white mb-4">Journey Inquiry Received</h2>
         <p className="text-white/80 mb-3 leading-relaxed">
           Thank you, <span className="font-semibold text-white">{contact.name || 'Traveler'}</span>. Your bespoke travel dossier for{' '}
-          <span className="font-semibold text-primary">{destName}</span> has been securely logged with our luxury travel curators.
+          <span className="font-semibold text-accent">{destName}</span> has been securely logged with our luxury travel curators.
         </p>
         {submissionResult?.id && (
           <p className="text-xs text-white/50 mb-8 font-mono">
@@ -154,9 +156,9 @@ export function TripReview() {
             type="button"
             onClick={() => {
               dispatch(resetPlanning());
-              window.location.href = '/';
+              navigate('/');
             }}
-            className="w-full sm:w-auto rounded-none bg-primary px-8 py-3 text-sm font-bold tracking-widest uppercase text-background transition-colors hover:bg-primary/90"
+            className="w-full sm:w-auto rounded-none bg-accent px-8 py-3 text-sm font-bold tracking-widest uppercase text-navy-900 transition-colors hover:bg-accent/90"
           >
             Return to Home
           </button>
@@ -191,7 +193,7 @@ export function TripReview() {
           <button 
             type="button" 
             onClick={() => dispatch(goToStep(1))} 
-            className="text-primary hover:opacity-80 p-2" 
+            className="text-accent hover:opacity-80 p-2" 
             aria-label="Edit destination"
           >
             <Edit2 className="w-4 h-4" />
@@ -213,7 +215,7 @@ export function TripReview() {
           <button 
             type="button" 
             onClick={() => dispatch(goToStep(2))} 
-            className="text-primary hover:opacity-80 p-2" 
+            className="text-accent hover:opacity-80 p-2" 
             aria-label="Edit dates"
           >
             <Edit2 className="w-4 h-4" />
@@ -231,7 +233,7 @@ export function TripReview() {
           <button 
             type="button" 
             onClick={() => dispatch(goToStep(3))} 
-            className="text-primary hover:opacity-80 p-2" 
+            className="text-accent hover:opacity-80 p-2" 
             aria-label="Edit travelers"
           >
             <Edit2 className="w-4 h-4" />
@@ -247,7 +249,7 @@ export function TripReview() {
           <button 
             type="button" 
             onClick={() => dispatch(goToStep(4))} 
-            className="text-primary hover:opacity-80 p-2" 
+            className="text-accent hover:opacity-80 p-2" 
             aria-label="Edit budget"
           >
             <Edit2 className="w-4 h-4" />
@@ -263,7 +265,7 @@ export function TripReview() {
           <button 
             type="button" 
             onClick={() => dispatch(goToStep(5))} 
-            className="text-primary hover:opacity-80 p-2" 
+            className="text-accent hover:opacity-80 p-2" 
             aria-label="Edit travel style"
           >
             <Edit2 className="w-4 h-4" />
@@ -273,7 +275,7 @@ export function TripReview() {
         {/* Contact Information & Notes */}
         <div className="bg-card/30 border border-border/40 p-6 space-y-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-widest text-primary block mb-1">
+            <span className="text-xs font-bold uppercase tracking-widest text-accent block mb-1">
               Contact & Inquiry Details
             </span>
             <p className="text-xs text-white/60">
@@ -284,7 +286,7 @@ export function TripReview() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-white/80 mb-1" htmlFor="inquiry-name">
-                Full Name <span className="text-primary">*</span>
+                Full Name <span className="text-accent">*</span>
               </label>
               <input
                 id="inquiry-name"
@@ -292,7 +294,7 @@ export function TripReview() {
                 value={contact.name}
                 onChange={(e) => handleContactChange('name', e.target.value)}
                 placeholder="e.g. Lady Eleanor Vance"
-                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-accent transition-colors [color-scheme:dark]"
               />
               {fieldErrors.name && (
                 <p className="mt-1 text-xs text-destructive">{fieldErrors.name}</p>
@@ -301,7 +303,7 @@ export function TripReview() {
 
             <div>
               <label className="block text-xs font-semibold text-white/80 mb-1" htmlFor="inquiry-email">
-                Email Address <span className="text-primary">*</span>
+                Email Address <span className="text-accent">*</span>
               </label>
               <input
                 id="inquiry-email"
@@ -309,7 +311,7 @@ export function TripReview() {
                 value={contact.email}
                 onChange={(e) => handleContactChange('email', e.target.value)}
                 placeholder="e.g. eleanor@example.com"
-                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-accent transition-colors [color-scheme:dark]"
               />
               {fieldErrors.email && (
                 <p className="mt-1 text-xs text-destructive">{fieldErrors.email}</p>
@@ -326,7 +328,7 @@ export function TripReview() {
                 value={contact.phone}
                 onChange={(e) => handleContactChange('phone', e.target.value)}
                 placeholder="e.g. +91 98765 43210"
-                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-accent transition-colors [color-scheme:dark]"
               />
               {fieldErrors.phone && (
                 <p className="mt-1 text-xs text-destructive">{fieldErrors.phone}</p>
@@ -343,7 +345,7 @@ export function TripReview() {
                 value={contact.notes}
                 onChange={(e) => handleContactChange('notes', e.target.value)}
                 placeholder="e.g. Dietary needs, mountain-facing room"
-                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-primary transition-colors [color-scheme:dark]"
+                className="w-full bg-background border border-border/60 text-white p-3 text-sm focus:outline-none focus:border-accent transition-colors [color-scheme:dark]"
               />
               {fieldErrors.notes && (
                 <p className="mt-1 text-xs text-destructive">{fieldErrors.notes}</p>

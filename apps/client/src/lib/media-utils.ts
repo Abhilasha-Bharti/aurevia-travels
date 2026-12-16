@@ -8,6 +8,48 @@ export interface ResolvedCoverMedia {
 }
 
 /**
+ * Extracts backend HTTP(S) origin from VITE_API_BASE_URL when configured as an absolute URL.
+ * Returns null in relative/proxy mode (e.g. '/api/v1').
+ */
+export function resolveApiOrigin(rawApiBaseUrl?: string): string | null {
+  const trimmed = rawApiBaseUrl?.trim();
+  if (!trimmed || !/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves a stored media URL safely across local Vite proxy mode and separated
+ * production deployments (where VITE_API_BASE_URL points to the API host).
+ * Absolute URLs (Cloudinary HTTPS, external CDNs, blob/data URIs) pass through unchanged.
+ */
+export function resolveMediaUrl(
+  url?: string | null,
+  apiBaseUrl: string | undefined = import.meta.env.VITE_API_BASE_URL,
+): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (/^(https?:\/\/|data:|blob:|\/\/)/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('/uploads')) {
+    const origin = resolveApiOrigin(apiBaseUrl);
+    if (origin) {
+      return `${origin}${trimmed}`;
+    }
+  }
+
+  return trimmed;
+}
+
+/**
  * Resolve the cover/primary media for a destination.
  *
  * Priority:
@@ -24,10 +66,10 @@ export function getDestinationCoverImage(
     const primary = destination.media.find((m) => m.isPrimary);
     if (primary) {
       return {
-        url: primary.url,
+        url: resolveMediaUrl(primary.url),
         alt: primary.alt || destination.name,
         type: primary.type || 'image',
-        thumbnailUrl: primary.thumbnailUrl,
+        thumbnailUrl: primary.thumbnailUrl ? resolveMediaUrl(primary.thumbnailUrl) : undefined,
       };
     }
     // No explicit primary — use first by order
@@ -35,10 +77,10 @@ export function getDestinationCoverImage(
     const first = sorted[0];
     if (first) {
       return {
-        url: first.url,
+        url: resolveMediaUrl(first.url),
         alt: first.alt || destination.name,
         type: first.type || 'image',
-        thumbnailUrl: first.thumbnailUrl,
+        thumbnailUrl: first.thumbnailUrl ? resolveMediaUrl(first.thumbnailUrl) : undefined,
       };
     }
   }
@@ -46,7 +88,7 @@ export function getDestinationCoverImage(
   // 2. Legacy coverImage
   if (destination.coverImage) {
     return {
-      url: destination.coverImage,
+      url: resolveMediaUrl(destination.coverImage),
       alt: destination.name,
       type: 'image',
     };
@@ -64,5 +106,11 @@ export function getDestinationGallery(destination: IDestination): IMedia[] {
   if (!destination.media || destination.media.length === 0) {
     return [];
   }
-  return [...destination.media].sort((a, b) => a.order - b.order);
+  return [...destination.media]
+    .sort((a, b) => a.order - b.order)
+    .map((m) => ({
+      ...m,
+      url: resolveMediaUrl(m.url),
+      thumbnailUrl: m.thumbnailUrl ? resolveMediaUrl(m.thumbnailUrl) : undefined,
+    }));
 }

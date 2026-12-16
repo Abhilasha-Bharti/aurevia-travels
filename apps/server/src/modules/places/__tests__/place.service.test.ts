@@ -31,6 +31,7 @@ import { Place } from '../place.model.js';
 import { Destination } from '../../destinations/destination.model.js';
 import {
   listPlaces,
+  listPlacesAdmin,
   createPlace,
   archivePlace,
 } from '../place.service.js';
@@ -70,6 +71,43 @@ describe('Place Service', () => {
 
       await listPlaces({ page: 1, limit: 10, sortBy: 'name', sortOrder: 'asc' });
       expect(Place.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'published' }));
+    });
+
+    it('should ignore draft status on public listPlaces and force published', async () => {
+      const findMock = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValueOnce([]),
+      };
+      vi.mocked(Place.find).mockReturnValue(findMock as never);
+      vi.mocked(Place.countDocuments).mockReturnValue({
+        exec: vi.fn().mockResolvedValueOnce(0),
+      } as never);
+
+      await listPlaces({ page: 1, limit: 10, status: 'draft', sortBy: 'name', sortOrder: 'asc' });
+      expect(Place.find).toHaveBeenCalledWith(expect.objectContaining({ status: 'published' }));
+    });
+  });
+
+  describe('listPlacesAdmin', () => {
+    it('should allow admin to list all statuses or filter by status', async () => {
+      const findMock = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        exec: vi.fn().mockResolvedValueOnce([mockPlace]),
+      };
+      vi.mocked(Place.find).mockReturnValue(findMock as never);
+      vi.mocked(Place.countDocuments).mockReturnValue({
+        exec: vi.fn().mockResolvedValueOnce(1),
+      } as never);
+
+      await listPlacesAdmin({ page: 1, limit: 10, sortBy: 'name', sortOrder: 'asc' });
+      expect(Place.find).toHaveBeenCalledWith({});
+
+      await listPlacesAdmin({ page: 1, limit: 10, status: 'draft', sortBy: 'name', sortOrder: 'asc' });
+      expect(Place.find).toHaveBeenCalledWith({ status: 'draft' });
     });
   });
 

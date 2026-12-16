@@ -2,8 +2,14 @@ import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { authApi } from '../api/auth.api';
 import { setAccessToken } from '@/lib/api-client';
 import type { LoginInput } from '@aurevia/validation';
-import type { AuthUser } from '@aurevia/shared-types';
+import { INTERNAL_ROLES, type AuthUser } from '@aurevia/shared-types';
 import { castDraft } from 'immer';
+
+const ADMIN_ACCESS_DENIED_MESSAGE = 'Admin portal access is restricted to authorized staff';
+
+function hasInternalAccess(user: AuthUser): boolean {
+  return (INTERNAL_ROLES as readonly string[]).includes(user.role);
+}
 
 export interface AuthState {
   user: AuthUser | null;
@@ -26,6 +32,10 @@ export const loginUser = createAsyncThunk(
   async (credentials: LoginInput, { rejectWithValue }) => {
     try {
       const { user, accessToken } = await authApi.login(credentials);
+      if (!hasInternalAccess(user)) {
+        setAccessToken(null);
+        return rejectWithValue(ADMIN_ACCESS_DENIED_MESSAGE);
+      }
       setAccessToken(accessToken);
       return user;
     } catch (error: any) {
@@ -58,6 +68,10 @@ export const initAuth = createAsyncThunk(
       
       // 2. If refresh succeeds, fetch current user
       const user = await authApi.getCurrentUser();
+      if (!hasInternalAccess(user)) {
+        setAccessToken(null);
+        return rejectWithValue(ADMIN_ACCESS_DENIED_MESSAGE);
+      }
       return user;
     } catch (error: any) {
       // Clean up if initialization fails

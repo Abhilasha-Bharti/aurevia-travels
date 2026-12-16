@@ -14,6 +14,7 @@ import {
 import type { DestinationStatusValue } from '@aurevia/shared-types';
 import { createDestinationSchema } from '@aurevia/validation';
 import { MediaManager } from '../components/MediaManager';
+import { resolveMediaUrl } from '@/lib/media-utils';
 
 interface FormValues {
   name: string;
@@ -822,7 +823,7 @@ export function DestinationFormPage() {
                 {values.coverImage && (
                   <div className="mt-3 overflow-hidden rounded-lg border border-slate-200">
                     <img
-                      src={values.coverImage}
+                      src={resolveMediaUrl(values.coverImage)}
                       alt="Cover Preview"
                       className="h-48 w-full object-cover"
                       onError={(e) => {

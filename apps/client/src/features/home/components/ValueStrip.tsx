@@ -1,45 +1,58 @@
+import { Compass, Sparkles, Bot, ShieldCheck } from 'lucide-react';
 import { Container } from '../../../components/ui/Container';
 import { FadeIn } from '../../../components/animation/FadeIn';
 
 const VALUES = [
   {
-    title: 'PERSONALIZED PLANNING',
-    description: 'Your interests. Your journey.'
+    icon: Compass,
+    title: 'Personalized Travel Planning',
+    description: 'Journeys shaped around your interests.',
   },
   {
-    title: 'BEST VALUE',
-    description: 'More possibilities within your budget.'
+    icon: Sparkles,
+    title: 'Thoughtful Travel Experiences',
+    description: 'Discover more than the usual destinations.',
   },
   {
-    title: 'PREMIUM EXPERIENCES',
-    description: 'Travel beyond ordinary packages.'
+    icon: Bot,
+    title: 'Human + AI Concierge',
+    description: 'Intelligent assistance, backed by real people.',
   },
   {
-    title: 'AI + HUMAN CONCIERGE',
-    description: 'Smart planning with real travel expertise.'
-  }
+    icon: ShieldCheck,
+    title: 'Transparent Travel Guidance',
+    description: 'Clear information and dependable support.',
+  },
 ];
 
 export function ValueStrip() {
   return (
-    <div className="bg-[#0B2345] py-20 relative z-20 border-b border-white/5 shadow-[0_-10px_40px_rgba(11,35,69,0.5)]">
+    <section
+      aria-label="Why Aurevia Travels"
+      className="bg-[#F8F6F0] text-[#171A20] py-14 sm:py-16 border-b border-[#E5DFD3]"
+    >
       <Container>
-        <div className="grid grid-cols-1 gap-12 sm:grid-cols-2 lg:grid-cols-4">
-          {VALUES.map((value, index) => (
-            <FadeIn key={value.title} delay={index * 0.1}>
-              <div className="flex flex-col items-center text-center sm:items-start sm:text-left h-full">
-                <div className="w-10 h-[2px] bg-[#D4AF37] mb-6" />
-                <h3 className="mb-3 font-heading text-lg font-bold text-white tracking-widest uppercase">
-                  {value.title}
-                </h3>
-                <p className="text-base font-light leading-relaxed text-white/70">
-                  {value.description}
-                </p>
-              </div>
-            </FadeIn>
-          ))}
+        <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4 sm:gap-10">
+          {VALUES.map((value, index) => {
+            const Icon = value.icon;
+            return (
+              <FadeIn key={value.title} delay={index * 0.06}>
+                <div className="flex flex-col items-start text-left h-full">
+                  <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-sm border border-[#D4AF37]/40 bg-white text-[#0B2345] shadow-sm">
+                    <Icon className="h-4 w-4 text-[#B8952A]" strokeWidth={1.75} aria-hidden="true" />
+                  </div>
+                  <h2 className="mb-1.5 font-heading text-base sm:text-lg font-semibold text-[#0B2345] tracking-tight">
+                    {value.title}
+                  </h2>
+                  <p className="text-sm leading-relaxed text-[#52565E]">
+                    {value.description}
+                  </p>
+                </div>
+              </FadeIn>
+            );
+          })}
         </div>
       </Container>
-    </div>
+    </section>
   );
 }

@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
+import { authenticate } from '../../core/middleware/authenticate.js';
+import { authorize } from '../../core/middleware/authorize.js';
 import { validate } from '../../core/middleware/validate.js';
-import { createInquirySchema } from '@aurevia/validation';
+import { Permission } from '@aurevia/shared-types';
+import { createInquirySchema, inquiryQuerySchema, updateInquiryStatusSchema } from '@aurevia/validation';
 import * as inquiryController from './inquiry.controller.js';
 
 const router = Router();
@@ -27,5 +30,43 @@ const inquiryRateLimiter = rateLimit({
  * @access  Public (rate-limited)
  */
 router.post('/', inquiryRateLimiter, validate(createInquirySchema), inquiryController.createInquiry);
+
+/**
+ * @route   GET /api/v1/inquiries
+ * @desc    List customer travel inquiries (paginated, filtered)
+ * @access  Private (LEADS_READ)
+ */
+router.get(
+  '/',
+  authenticate,
+  authorize(Permission.LEADS_READ),
+  validate(inquiryQuerySchema, 'query'),
+  inquiryController.listInquiries,
+);
+
+/**
+ * @route   GET /api/v1/inquiries/:id
+ * @desc    Get detailed customer inquiry by ID
+ * @access  Private (LEADS_READ)
+ */
+router.get(
+  '/:id',
+  authenticate,
+  authorize(Permission.LEADS_READ),
+  inquiryController.getInquiryById,
+);
+
+/**
+ * @route   PATCH /api/v1/inquiries/:id/status
+ * @desc    Update inquiry lifecycle status with audit history & concurrency control
+ * @access  Private (LEADS_UPDATE)
+ */
+router.patch(
+  '/:id/status',
+  authenticate,
+  authorize(Permission.LEADS_UPDATE),
+  validate(updateInquiryStatusSchema),
+  inquiryController.updateInquiryStatus,
+);
 
 export default router;

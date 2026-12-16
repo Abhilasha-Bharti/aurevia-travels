@@ -1,56 +1,77 @@
 import { Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
 import { Container } from '../../../components/ui/Container';
-import { SlideUp } from '../../../components/animation/SlideUp';
 import { FadeIn } from '../../../components/animation/FadeIn';
 import { Button } from '../../../components/ui/Button';
+import { STATIC_IMAGES } from '../../../config/images';
 
-const CHOICES = [
-  'HOTEL',
-  'CAB',
-  'TRANSFER',
-  'EXPERIENCE',
-  'GUIDE',
-  'PHOTOGRAPHER',
-  'PACKAGE',
-  'CUSTOM TRIP'
+const HIGHLIGHTS = [
+  'Choose your destination',
+  'Set your budget',
+  'Select your travel dates',
+  'Choose your preferred experiences',
+  'Customize your journey',
 ];
 
 export function BuildYourJourney() {
   return (
-    <section className="py-32 bg-[#051124]">
+    <section
+      id="custom-planner"
+      className="py-20 sm:py-24 bg-[#F8F6F0] text-[#171A20] border-b border-[#E5DFD3] scroll-mt-20"
+    >
       <Container>
-        <div className="flex flex-col lg:flex-row items-center gap-16">
-          
-          <div className="w-full lg:w-1/2">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-10 lg:gap-14">
+          {/* Left: Large Editorial Travel Image */}
+          <div className="lg:col-span-6">
             <FadeIn>
-              <span className="text-[#D4AF37] font-bold tracking-[0.3em] uppercase text-xs mb-6 block">Travel, Your Way</span>
-              <h2 className="font-heading text-5xl sm:text-6xl font-bold text-white mb-6">BUILD YOUR JOURNEY</h2>
-              <p className="text-xl font-light text-white/90 mb-8 leading-relaxed">
-                Your destination. Your dates. Your budget. Your way of travelling.
-              </p>
-              <p className="text-base text-white/60 mb-10 max-w-lg leading-relaxed">
-                You don't have to buy a fixed package. With Aurevia Travels, you have the absolute freedom to choose only what you need, and we'll weave it into the perfect itinerary.
-              </p>
-              <Button asChild size="lg" className="rounded-none text-base tracking-wide h-14 px-10 bg-[#D4AF37] text-[#0B2345] hover:bg-white hover:text-[#0B2345] font-semibold">
-                <Link to="/build-my-trip">BUILD MY TRIP</Link>
-              </Button>
+              <div className="relative overflow-hidden border border-[#E5DFD3] bg-[#0B2345] shadow-xl aspect-[4/3]">
+                <img
+                  src={STATIC_IMAGES.customJourney.src}
+                  alt={STATIC_IMAGES.customJourney.alt}
+                  width={1200}
+                  height={900}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-full w-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#051124]/45 via-transparent to-transparent" />
+              </div>
             </FadeIn>
           </div>
 
-          <div className="w-full lg:w-1/2">
-            <div className="grid grid-cols-2 gap-4">
-              {CHOICES.map((choice, idx) => (
-                <SlideUp key={choice} delay={idx * 0.05}>
-                  <div className="flex items-center justify-center p-6 border border-white/10 bg-[#0B2345]/50 backdrop-blur-sm transition-colors hover:bg-white/5 hover:border-[#D4AF37]/50 cursor-default">
-                    <span className="text-sm font-bold tracking-[0.2em] text-white/80 uppercase">
-                      {choice}
+          {/* Right: Editorial Copy & Checklist */}
+          <div className="lg:col-span-6">
+            <FadeIn delay={0.08}>
+              <span className="text-[#B8952A] font-semibold tracking-[0.26em] uppercase text-xs mb-3 block">
+                Your Journey, Your Way
+              </span>
+              <h2 className="font-heading text-3xl sm:text-5xl font-bold text-[#0B2345] mb-5 leading-[1.12]">
+                Your Dream Trip. Your Rules.
+              </h2>
+              <p className="text-base sm:text-lg text-[#52565E] mb-6 leading-relaxed">
+                Tell us where you want to go, when you want to travel and what matters most. We&apos;ll help shape a journey around your budget and preferences.
+              </p>
+
+              <ul className="space-y-3 mb-8">
+                {HIGHLIGHTS.map((item) => (
+                  <li key={item} className="flex items-center gap-3 text-sm sm:text-base font-medium text-[#171A20]">
+                    <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-[#0B2345] text-[#D4AF37]">
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
                     </span>
-                  </div>
-                </SlideUp>
-              ))}
-            </div>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+
+              <Button
+                asChild
+                size="lg"
+                className="w-full sm:w-auto rounded-none text-xs tracking-[0.2em] uppercase h-12 px-9 bg-[#0B2345] text-white hover:bg-[#D4AF37] hover:text-[#051124] font-semibold transition-colors"
+              >
+                <Link to="/build-my-trip">Start Planning</Link>
+              </Button>
+            </FadeIn>
           </div>
-          
         </div>
       </Container>
     </section>

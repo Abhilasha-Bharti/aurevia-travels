@@ -1,4 +1,5 @@
 import { Provider } from 'react-redux';
+import { MotionConfig } from 'framer-motion';
 import { store } from '@/store';
 
 interface ProvidersProps {
@@ -6,8 +7,12 @@ interface ProvidersProps {
 }
 
 /**
- * App-level providers — Redux store, future: theme, i18n, etc.
+ * App-level providers — Redux store, reduced-motion accessibility, future theme/i18n.
  */
 export function Providers({ children }: ProvidersProps) {
-  return <Provider store={store}>{children}</Provider>;
+  return (
+    <Provider store={store}>
+      <MotionConfig reducedMotion="user">{children}</MotionConfig>
+    </Provider>
+  );
 }

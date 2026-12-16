@@ -18,9 +18,9 @@
     --popover: 215 72% 14%;
     --popover-foreground: 210 20% 95%;
 
-    /* Champagne Gold Primary */
-    --primary: 46 65% 52%;
-    --primary-foreground: 215 72% 12%;
+    /* Deep Navy Primary Brand */
+    --primary: 215 72% 16%;
+    --primary-foreground: 210 20% 98%;
 
     /* Secondary / Subdued Navy */
     --secondary: 215 40% 25%;
@@ -30,17 +30,25 @@
     --muted: 215 40% 25%;
     --muted-foreground: 215 16% 70%;
 
-    /* Accent uses gold as well */
+    /* Accent: Champagne Gold */
     --accent: 46 65% 52%;
-    --accent-foreground: 215 72% 12%;
+    --accent-foreground: 215 72% 16%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 98%;
 
-    /* Borders */
+    /* Borders & Rings */
     --border: 215 40% 25%;
     --input: 215 40% 25%;
     --ring: 46 65% 52%;
+
+    /* Core Brand Tokens */
+    --navy: 215 72% 16%;
+    --gold: 46 65% 52%;
+    --ivory: 40 33% 97%;
+    --charcoal: 0 0% 15%;
+    --taupe: 34 8% 50%;
+    --brand-border: 34 23% 88%;
 
     --radius: 0.5rem;
   }

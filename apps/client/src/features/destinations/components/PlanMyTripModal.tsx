@@ -115,13 +115,13 @@ export function PlanMyTripModal({ destination, isOpen, onClose }: PlanMyTripModa
             <p className="text-sm leading-relaxed text-muted-foreground max-w-md mx-auto">
               Thank you, <span className="font-semibold text-foreground">{form.name}</span>. Your bespoke travel dossier for{' '}
               <span className="font-semibold text-foreground">{destination.name}</span> has been logged. Our private travel curator will contact you at{' '}
-              <span className="font-mono text-primary">{form.email}</span> within 24 hours.
+              <span className="font-mono text-accent">{form.email}</span> within 24 hours.
             </p>
             <div className="pt-4">
               <button
                 type="button"
                 onClick={handleResetAndClose}
-                className="rounded-lg bg-[#0B2345] px-6 py-2.5 text-sm font-semibold text-white ring-1 ring-[#D4AF37]/40 hover:bg-[#123363]"
+                className="rounded-lg bg-[#0B2345] px-6 py-2.5 text-sm font-semibold text-white ring-1 ring-accent/40 hover:bg-[#123363]"
               >
                 Return to Destination
               </button>
@@ -130,7 +130,7 @@ export function PlanMyTripModal({ destination, isOpen, onClose }: PlanMyTripModa
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <span className="text-[11px] font-semibold tracking-wider uppercase text-primary">
+              <span className="text-[11px] font-semibold tracking-wider uppercase text-accent">
                 Bespoke Journey Curation
               </span>
               <h3 id="plan-trip-modal-title" className="font-heading text-2xl font-bold text-foreground mt-1">

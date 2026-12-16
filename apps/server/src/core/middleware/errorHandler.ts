@@ -20,6 +20,20 @@ export function errorHandler(
     logger.error({ err, requestId: req.requestId, path: req.path }, 'Unhandled error');
   }
 
+  // Handle Mongoose CastError (invalid ObjectId or cast target) as 400 Validation Error
+  if (err.name === 'CastError') {
+    const field = (err as { path?: string }).path || 'id';
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: `Invalid ${field} format`,
+        requestId: req.requestId,
+      },
+    });
+    return;
+  }
+
   // Handle MongoDB duplicate key errors (code 11000) as 409 Conflict
   if ((err as { code?: number }).code === 11000) {
     const keyPattern = Object.keys((err as { keyPattern?: Record<string, number> }).keyPattern || {})[0] || 'field';

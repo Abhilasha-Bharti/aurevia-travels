@@ -7,8 +7,8 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // ── Aurevia Brand ────────────────────────────────
-        primary: {
+        // ── Aurevia Core Brand Palette ───────────────────
+        navy: {
           DEFAULT: '#0B2345',
           50: '#EAF0F7',
           100: '#C5D4E6',
@@ -21,7 +21,7 @@ const config: Config = {
           800: '#0B2345',
           900: '#061529',
         },
-        accent: {
+        gold: {
           DEFAULT: '#D4AF37',
           50: '#FBF6E6',
           100: '#F5E9BF',
@@ -34,6 +34,9 @@ const config: Config = {
           800: '#725E1A',
           900: '#4F4112',
         },
+        ivory: '#FAF8F5',
+        charcoal: '#252525',
+        taupe: '#8A8175',
         surface: {
           dark: '#0A1628',
           DEFAULT: '#0E1D33',
@@ -54,7 +57,35 @@ const config: Config = {
           900: '#212529',
         },
 
-        // ── Shadcn UI CSS Variable Tokens ────────────────
+        // ── Semantic Design Tokens (mapped via CSS variables) ──
+        primary: {
+          DEFAULT: 'hsl(var(--primary))',
+          foreground: 'hsl(var(--primary-foreground))',
+          50: '#EAF0F7',
+          100: '#C5D4E6',
+          200: '#9DB6D3',
+          300: '#7498C0',
+          400: '#4C7AAD',
+          500: '#245D9A',
+          600: '#1A4A7D',
+          700: '#123760',
+          800: '#0B2345',
+          900: '#061529',
+        },
+        accent: {
+          DEFAULT: 'hsl(var(--accent))',
+          foreground: 'hsl(var(--accent-foreground))',
+          50: '#FBF6E6',
+          100: '#F5E9BF',
+          200: '#EDDB95',
+          300: '#E5CD6B',
+          400: '#DCC041',
+          500: '#D4AF37',
+          600: '#B8952A',
+          700: '#957A22',
+          800: '#725E1A',
+          900: '#4F4112',
+        },
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
@@ -104,6 +135,10 @@ const config: Config = {
       animation: {
         'fade-in': 'fade-in 0.4s ease-out',
         'slide-in-right': 'slide-in-right 0.3s ease-out',
+      },
+      transitionDuration: {
+        '2000': '2000ms',
+        '3000': '3000ms',
       },
     },
   },

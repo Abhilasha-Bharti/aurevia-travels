@@ -209,7 +209,7 @@ export function DestinationDetailPage() {
               {regionObj && (
                 <>
                   <span className="text-muted-foreground/40">•</span>
-                  <span className="text-xs font-semibold tracking-wider uppercase text-primary">
+                  <span className="text-xs font-semibold tracking-wider uppercase text-accent">
                     {regionObj.name}
                   </span>
                 </>
@@ -233,7 +233,7 @@ export function DestinationDetailPage() {
               {dest.isFeatured && <Badge variant="gold">Signature Destination</Badge>}
               {dest.altitude && (
                 <Badge variant="secondary" className="backdrop-blur-md bg-background/80">
-                  <Mountain className="mr-1.5 h-3.5 w-3.5 text-primary" />
+                  <Mountain className="mr-1.5 h-3.5 w-3.5 text-accent" />
                   {dest.altitude.toLocaleString()} meters elevation
                 </Badge>
               )}
@@ -244,7 +244,7 @@ export function DestinationDetailPage() {
                 </Badge>
               )}
               {videoCount > 0 && (
-                <Badge variant="secondary" className="bg-[#0B2345]/80 text-[#D4AF37] ring-1 ring-[#D4AF37]/30">
+                <Badge variant="secondary" className="bg-[#0B2345]/80 text-accent ring-1 ring-accent/30">
                   <Play className="mr-1 h-3 w-3 fill-current" />
                   Includes Video Showcase
                 </Badge>
@@ -257,7 +257,7 @@ export function DestinationDetailPage() {
                 size="lg"
                 id="hero-plan-my-trip-btn"
                 onClick={() => setIsInquiryModalOpen(true)}
-                className="bg-[#0B2345] text-white hover:bg-[#123363] ring-1 ring-[#D4AF37]/50 shadow-lg px-8 text-base font-semibold"
+                className="bg-[#0B2345] text-white hover:bg-[#123363] ring-1 ring-accent/50 shadow-lg px-8 text-base font-semibold"
               >
                 Plan My Trip
               </Button>
@@ -410,7 +410,7 @@ export function DestinationDetailPage() {
                               <p className="text-xs font-medium text-foreground line-clamp-2">
                                 {item.alt || (isVideo ? `Watch video of ${dest.name}` : `View photograph of ${dest.name}`)}
                               </p>
-                              <span className="mt-1 text-[11px] font-semibold text-primary">
+                              <span className="mt-1 text-[11px] font-semibold text-accent">
                                 Click to view full size ↗
                               </span>
                             </div>
@@ -437,7 +437,7 @@ export function DestinationDetailPage() {
                   {countryObj && (
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-muted-foreground">
-                        <Globe className="h-4 w-4 text-primary" />
+                        <Globe className="h-4 w-4 text-accent" />
                         Country
                       </span>
                       <span className="font-semibold text-foreground">{countryObj.name}</span>
@@ -447,7 +447,7 @@ export function DestinationDetailPage() {
                   {regionObj && (
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-muted-foreground">
-                        <MapPin className="h-4 w-4 text-primary" />
+                        <MapPin className="h-4 w-4 text-accent" />
                         Region
                       </span>
                       <span className="font-semibold text-foreground">{regionObj.name}</span>
@@ -457,7 +457,7 @@ export function DestinationDetailPage() {
                   {dest.altitude && (
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-2 text-muted-foreground">
-                        <Mountain className="h-4 w-4 text-primary" />
+                        <Mountain className="h-4 w-4 text-accent" />
                         Altitude
                       </span>
                       <span className="font-mono text-foreground">{dest.altitude.toLocaleString()} m</span>
@@ -469,7 +469,7 @@ export function DestinationDetailPage() {
                 {dest.bestTimeToVisit && dest.bestTimeToVisit.length > 0 && (
                   <div className="border-t border-border/50 pt-5">
                     <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      <Calendar className="h-4 w-4 text-primary" />
+                      <Calendar className="h-4 w-4 text-accent" />
                       Optimal Travel Season
                     </h4>
                     <div className="flex flex-wrap gap-2">
@@ -486,7 +486,7 @@ export function DestinationDetailPage() {
                 {dest.tags && dest.tags.length > 0 && (
                   <div className="border-t border-border/50 pt-5">
                     <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      <Tag className="h-4 w-4 text-primary" />
+                      <Tag className="h-4 w-4 text-accent" />
                       Curated Themes
                     </h4>
                     <div className="flex flex-wrap gap-2">

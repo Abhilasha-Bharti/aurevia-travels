@@ -42,7 +42,7 @@ export function TravelInspiration() {
                   <img 
                     src={story.image.src} 
                     alt={story.image.alt}
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-[2s] ease-out group-hover:scale-105"
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-2000 ease-out group-hover:scale-105"
                     loading="lazy"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#0B2345]/80 to-transparent opacity-60" />

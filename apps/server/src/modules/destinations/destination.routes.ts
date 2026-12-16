@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { validate } from '../../core/middleware/validate.js';
 import { authenticate } from '../../core/middleware/authenticate.js';
+import { requireInternalRole } from '../../core/middleware/requireInternalRole.js';
 import { authorize } from '../../core/middleware/authorize.js';
 import { uploadMedia, validateUploadedFiles } from '../../core/middleware/upload.js';
 import { Permission } from '@aurevia/shared-types';
@@ -56,6 +57,7 @@ router.get('/regions', destinationController.listRegions);
 router.get(
   '/admin',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_READ),
   validate(destinationQuerySchema, 'query'),
   destinationController.listDestinationsAdmin,
@@ -69,6 +71,7 @@ router.get(
 router.get(
   '/admin/:id',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_READ),
   destinationController.getDestinationById,
 );
@@ -85,6 +88,7 @@ router.get(
 router.post(
   '/',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   validate(createDestinationSchema),
   destinationController.createDestination,
@@ -98,6 +102,7 @@ router.post(
 router.post(
   '/countries',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   validate(createCountrySchema),
   destinationController.createCountry,
@@ -111,6 +116,7 @@ router.post(
 router.post(
   '/regions',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   validate(createRegionSchema),
   destinationController.createRegion,
@@ -124,6 +130,7 @@ router.post(
 router.patch(
   '/:id',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_UPDATE),
   validate(updateDestinationSchema),
   destinationController.updateDestination,
@@ -137,6 +144,7 @@ router.patch(
 router.delete(
   '/:id',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_ARCHIVE),
   destinationController.archiveDestination,
 );
@@ -153,6 +161,7 @@ router.delete(
 router.get(
   '/:destinationId/media',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_READ),
   destinationController.listDestinationMedia,
 );
@@ -165,6 +174,7 @@ router.get(
 router.post(
   '/:destinationId/media/upload',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   uploadMedia.single('file'),
   validateUploadedFiles,
@@ -179,6 +189,7 @@ router.post(
 router.post(
   '/:destinationId/media/upload-multiple',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   uploadMedia.array('files', 10),
   validateUploadedFiles,
@@ -193,6 +204,7 @@ router.post(
 router.post(
   '/:destinationId/media/sign-upload',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   destinationController.signDestinationMediaUpload,
 );
@@ -205,6 +217,7 @@ router.post(
 router.post(
   '/:destinationId/media',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   validate(addDestinationMediaSchema),
   destinationController.addDestinationMedia,
@@ -218,6 +231,7 @@ router.post(
 router.post(
   '/:destinationId/media/reorder',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_UPDATE),
   validate(reorderDestinationMediaSchema),
   destinationController.reorderDestinationMedia,
@@ -231,6 +245,7 @@ router.post(
 router.patch(
   '/:destinationId/media/:mediaId',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_UPDATE),
   validate(updateDestinationMediaSchema),
   destinationController.updateDestinationMedia,
@@ -244,6 +259,7 @@ router.patch(
 router.delete(
   '/:destinationId/media/:mediaId',
   authenticate,
+  requireInternalRole,
   authorize(Permission.DESTINATIONS_ARCHIVE),
   destinationController.deleteDestinationMedia,
 );

@@ -13,3 +13,43 @@ export const createInquirySchema = z.object({
 });
 
 export type CreateInquiryInput = z.infer<typeof createInquirySchema>;
+
+export const inquiryStatusValues = [
+  'new',
+  'contacted',
+  'qualified',
+  'converted',
+  'closed',
+] as const;
+
+export const inquiryQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  limit: z.coerce.number().int().positive().max(100).default(20),
+  search: z.string().max(200).trim().optional(),
+  status: z.enum(inquiryStatusValues).optional(),
+  destinationId: z.string().optional(),
+  sortBy: z.enum(['createdAt', 'name', 'travelersCount']).default('createdAt'),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
+});
+
+export type InquiryQueryInput = z.input<typeof inquiryQuerySchema>;
+export type InquiryQueryParams = z.infer<typeof inquiryQuerySchema>;
+
+export const updateInquiryStatusSchema = z.object({
+  status: z.enum(inquiryStatusValues, {
+    required_error: 'Target status is required',
+    invalid_type_error: 'Invalid target status',
+  }),
+  expectedStatus: z.enum(inquiryStatusValues, {
+    required_error: 'expectedStatus is required for optimistic concurrency control',
+    invalid_type_error: 'Invalid expected status',
+  }),
+  note: z
+    .string()
+    .max(500, 'Status update note must not exceed 500 characters')
+    .trim()
+    .optional()
+    .or(z.literal('')),
+});
+
+export type UpdateInquiryStatusInput = z.infer<typeof updateInquiryStatusSchema>;

@@ -35,9 +35,10 @@ export function TravelStyleStep() {
               key={style}
               type="button"
               onClick={() => toggleStyle(style)}
-              className={`p-6 border transition-colors text-center ${
+              aria-pressed={isSelected}
+              className={`p-6 border transition-colors text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 isSelected 
-                  ? 'border-primary bg-primary/10 text-primary shadow-[0_0_15px_rgba(212,175,55,0.15)]' 
+                  ? 'border-accent bg-accent/10 text-accent font-semibold shadow-[0_0_15px_rgba(212,175,55,0.15)]' 
                   : 'border-border/40 bg-card/30 text-white hover:border-white/20'
               }`}
             >

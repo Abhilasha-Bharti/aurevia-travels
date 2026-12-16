@@ -11,11 +11,17 @@ import {
 import { sendSuccess } from '../../shared/utils/response.js';
 import {
   AuthenticationError,
+  AuthorizationError,
   ConflictError,
   NotFoundError,
 } from '../../core/errors/index.js';
 import { logger } from '../../core/logger/index.js';
-import { RolePermissions, UserStatus, type UserRoleType } from '@aurevia/shared-types';
+import {
+  INTERNAL_ROLES,
+  RolePermissions,
+  UserStatus,
+  type UserRoleType,
+} from '@aurevia/shared-types';
 import { env } from '../../config/env.js';
 
 /**
@@ -136,48 +142,72 @@ export async function register(
 
 // ─── Login ─────────────────────────────────────────────────
 
+async function handlePasswordLogin(
+  req: Request,
+  res: Response,
+  { requireInternal }: { requireInternal: boolean },
+): Promise<void> {
+  const { email, password, rememberMe = false } = req.body;
+
+  // Find user with password field (excluded by default)
+  const user = await User.findOne({ email, status: UserStatus.ACTIVE }).select('+password');
+  if (!user) {
+    throw new AuthenticationError('Invalid email or password');
+  }
+
+  // Verify password before role checks to avoid role enumeration on failed logins
+  const isMatch = await user.comparePassword(password);
+  if (!isMatch) {
+    throw new AuthenticationError('Invalid email or password');
+  }
+
+  if (requireInternal && !(INTERNAL_ROLES as readonly string[]).includes(user.role)) {
+    throw new AuthorizationError('Admin portal access is restricted to authorized staff');
+  }
+
+  // Generate tokens
+  const accessToken = generateAccessToken({
+    userId: user._id.toString(),
+    email: user.email,
+    role: user.role as UserRoleType,
+  });
+  const refreshToken = generateRefreshToken({ userId: user._id.toString() });
+
+  // Store hashed refresh token and clear legacy / prior rotation state
+  user.refreshTokenHash = hashToken(refreshToken);
+  user.refreshToken = undefined;
+  user.previousRefreshTokenHash = undefined;
+  user.refreshTokenRotatedAt = undefined;
+  user.lastLogin = new Date();
+  await user.save();
+
+  // Set cookie
+  setRefreshTokenCookie(res, refreshToken, rememberMe);
+
+  logger.info({ userId: user._id, portal: requireInternal ? 'admin' : 'public' }, 'User logged in');
+
+  sendSuccess(res, buildAuthResponse(user, accessToken), 200, req.requestId);
+}
+
 export async function login(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    const { email, password, rememberMe = false } = req.body;
+    await handlePasswordLogin(req, res, { requireInternal: false });
+  } catch (error) {
+    next(error);
+  }
+}
 
-    // Find user with password field (excluded by default)
-    const user = await User.findOne({ email, status: UserStatus.ACTIVE }).select('+password');
-    if (!user) {
-      throw new AuthenticationError('Invalid email or password');
-    }
-
-    // Verify password
-    const isMatch = await user.comparePassword(password);
-    if (!isMatch) {
-      throw new AuthenticationError('Invalid email or password');
-    }
-
-    // Generate tokens
-    const accessToken = generateAccessToken({
-      userId: user._id.toString(),
-      email: user.email,
-      role: user.role as UserRoleType,
-    });
-    const refreshToken = generateRefreshToken({ userId: user._id.toString() });
-
-    // Store hashed refresh token and clear legacy / prior rotation state
-    user.refreshTokenHash = hashToken(refreshToken);
-    user.refreshToken = undefined;
-    user.previousRefreshTokenHash = undefined;
-    user.refreshTokenRotatedAt = undefined;
-    user.lastLogin = new Date();
-    await user.save();
-
-    // Set cookie
-    setRefreshTokenCookie(res, refreshToken, rememberMe);
-
-    logger.info({ userId: user._id }, 'User logged in');
-
-    sendSuccess(res, buildAuthResponse(user, accessToken), 200, req.requestId);
+export async function adminLogin(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    await handlePasswordLogin(req, res, { requireInternal: true });
   } catch (error) {
     next(error);
   }

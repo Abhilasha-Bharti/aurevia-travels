@@ -26,6 +26,11 @@ import inquiryRoutes from './modules/inquiries/inquiry.routes.js';
 
 const app = express();
 
+// Trust only the configured reverse-proxy hop count (e.g. 1 behind Render TLS edge)
+if (env.trustProxy > 0) {
+  app.set('trust proxy', env.trustProxy);
+}
+
 // ── Global middleware (order matters) ──────────────────────
 
 // Request ID — must be first for correlation

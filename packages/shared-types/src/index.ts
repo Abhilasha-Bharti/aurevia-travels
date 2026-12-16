@@ -12,3 +12,4 @@ export * from './models/dashboard.js';
 export * from './models/place.js';
 export * from './models/hotel.js';
 export * from './models/room.js';
+export * from './models/inquiry.js';

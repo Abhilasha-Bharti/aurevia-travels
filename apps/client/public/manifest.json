@@ -1,0 +1,17 @@
+{
+  "name": "Aurevia Travels",
+  "short_name": "Aurevia",
+  "description": "Bespoke Luxury Travel Experiences & Handcrafted Journeys",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B2345",
+  "theme_color": "#0B2345",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
+

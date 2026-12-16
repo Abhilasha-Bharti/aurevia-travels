@@ -26,7 +26,7 @@ export function SectionHeading({
       {...props}
     >
       {subtitle && (
-        <span className="mb-2 text-sm font-semibold uppercase tracking-wider text-primary">
+        <span className="mb-2 text-sm font-semibold uppercase tracking-wider text-accent">
           {subtitle}
         </span>
       )}
@@ -35,7 +35,7 @@ export function SectionHeading({
       </h2>
       <div
         className={cn(
-          'mt-4 h-1 w-16 bg-primary',
+          'mt-4 h-1 w-16 bg-accent',
           align === 'center' && 'mx-auto',
           align === 'right' && 'ml-auto'
         )}

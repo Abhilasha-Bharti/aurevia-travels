@@ -84,6 +84,14 @@ export const fetchRegions = createAsyncThunk(
   },
 );
 
+// ─── Helpers ───────────────────────────────────────────────
+
+function normalizeId<T extends { id?: string; _id?: string }>(item: T): T {
+  const resolvedId = item.id || item._id;
+  if (!resolvedId || item.id === resolvedId) return item;
+  return { ...item, id: resolvedId };
+}
+
 // ─── Slice ─────────────────────────────────────────────────
 
 const destinationSlice = createSlice({
@@ -106,7 +114,7 @@ const destinationSlice = createSlice({
       })
       .addCase(fetchDestinations.fulfilled, (state, action) => {
         state.isLoading = false;
-        state.destinations = action.payload.data;
+        state.destinations = action.payload.data.map(normalizeId);
         state.pagination = action.payload.pagination;
       })
       .addCase(fetchDestinations.rejected, (state, action) => {
@@ -122,7 +130,7 @@ const destinationSlice = createSlice({
       })
       .addCase(fetchDestinationBySlug.fulfilled, (state, action) => {
         state.isDetailLoading = false;
-        state.currentDestination = action.payload;
+        state.currentDestination = action.payload ? normalizeId(action.payload) : null;
       })
       .addCase(fetchDestinationBySlug.rejected, (state, action) => {
         state.isDetailLoading = false;
@@ -131,12 +139,12 @@ const destinationSlice = createSlice({
 
     // fetchCountries
     builder.addCase(fetchCountries.fulfilled, (state, action) => {
-      state.countries = action.payload;
+      state.countries = action.payload.map(normalizeId);
     });
 
     // fetchRegions
     builder.addCase(fetchRegions.fulfilled, (state, action) => {
-      state.regions = action.payload;
+      state.regions = action.payload.map(normalizeId);
     });
   },
 });

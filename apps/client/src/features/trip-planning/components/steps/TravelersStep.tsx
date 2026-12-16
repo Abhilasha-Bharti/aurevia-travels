@@ -36,15 +36,21 @@ export function TravelersStep() {
           </div>
           <div className="flex items-center gap-4">
             <button 
+              type="button"
               onClick={() => decrement('adults')} 
               disabled={adults <= 1}
+              aria-label="Decrease adult count"
               className="w-10 h-10 rounded-full border border-border flex items-center justify-center text-white/70 hover:bg-white/5 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
             >
               <Minus className="w-4 h-4" />
             </button>
-            <span className="w-8 text-center text-xl font-medium font-heading">{adults}</span>
+            <span aria-live="polite" aria-atomic="true" className="w-8 text-center text-xl font-medium font-heading">
+              {adults}
+            </span>
             <button 
+              type="button"
               onClick={() => increment('adults')} 
+              aria-label="Increase adult count"
               className="w-10 h-10 rounded-full border border-border flex items-center justify-center text-white/70 hover:bg-white/5 hover:text-white transition-colors"
             >
               <Plus className="w-4 h-4" />
@@ -60,20 +66,31 @@ export function TravelersStep() {
           </div>
           <div className="flex items-center gap-4">
             <button 
+              type="button"
               onClick={() => decrement('children')} 
               disabled={children <= 0}
+              aria-label="Decrease children count"
               className="w-10 h-10 rounded-full border border-border flex items-center justify-center text-white/70 hover:bg-white/5 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
             >
               <Minus className="w-4 h-4" />
             </button>
-            <span className="w-8 text-center text-xl font-medium font-heading">{children}</span>
+            <span aria-live="polite" aria-atomic="true" className="w-8 text-center text-xl font-medium font-heading">
+              {children}
+            </span>
             <button 
+              type="button"
               onClick={() => increment('children')} 
+              aria-label="Increase children count"
               className="w-10 h-10 rounded-full border border-border flex items-center justify-center text-white/70 hover:bg-white/5 hover:text-white transition-colors"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        {/* Screen reader live region for traveler summary announcement */}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {`${adults} adult${adults === 1 ? '' : 's'}, ${children} child${children === 1 ? '' : 'ren'}`}
         </div>
 
       </div>

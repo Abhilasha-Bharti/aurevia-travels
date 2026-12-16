@@ -1,12 +1,38 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { RootLayout } from '@/components/layouts/RootLayout';
 import { AuthLayout } from '@/components/layouts/AuthLayout';
-import { LoginPage } from '@/features/auth/pages/LoginPage';
-import { RegisterPage } from '@/features/auth/pages/RegisterPage';
-import { DestinationsPage } from '@/features/destinations/pages/DestinationsPage';
-import { DestinationDetailPage } from '@/features/destinations/pages/DestinationDetailPage';
-import { HomePage } from '@/features/home/pages/HomePage';
-import { BuildMyTripPage } from '@/features/trip-planning';
+import { PageLoader } from '@/components/ui/LoadingState';
+
+// ── Route-Level Code Splitting ──────────────────────────────────────
+const HomePage = lazy(() =>
+  import('@/features/home/pages/HomePage').then((m) => ({ default: m.HomePage })),
+);
+const DestinationsPage = lazy(() =>
+  import('@/features/destinations/pages/DestinationsPage').then((m) => ({
+    default: m.DestinationsPage,
+  })),
+);
+const DestinationDetailPage = lazy(() =>
+  import('@/features/destinations/pages/DestinationDetailPage').then((m) => ({
+    default: m.DestinationDetailPage,
+  })),
+);
+const BuildMyTripPage = lazy(() =>
+  import('@/features/trip-planning/pages/BuildMyTripPage').then((m) => ({
+    default: m.BuildMyTripPage,
+  })),
+);
+const LoginPage = lazy(() =>
+  import('@/features/auth/pages/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import('@/features/auth/pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
+
+function LazyRoute({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
+}
 
 /**
  * Application router.
@@ -21,18 +47,58 @@ export function AppRouter() {
       <Routes>
         {/* Auth routes (public, no main navigation) */}
         <Route element={<AuthLayout />}>
-          <Route path="/auth/login" element={<LoginPage />} />
-          <Route path="/auth/register" element={<RegisterPage />} />
+          <Route
+            path="/auth/login"
+            element={
+              <LazyRoute>
+                <LoginPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/auth/register"
+            element={
+              <LazyRoute>
+                <RegisterPage />
+              </LazyRoute>
+            }
+          />
         </Route>
-
-
 
         {/* Main application routes */}
         <Route element={<RootLayout />}>
-          <Route path="/destinations" element={<DestinationsPage />} />
-          <Route path="/destinations/:slug" element={<DestinationDetailPage />} />
-          <Route path="/build-my-trip" element={<BuildMyTripPage />} />
-          <Route path="/" element={<HomePage />} />
+          <Route
+            path="/destinations"
+            element={
+              <LazyRoute>
+                <DestinationsPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/destinations/:slug"
+            element={
+              <LazyRoute>
+                <DestinationDetailPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/build-my-trip"
+            element={
+              <LazyRoute>
+                <BuildMyTripPage />
+              </LazyRoute>
+            }
+          />
+          <Route
+            path="/"
+            element={
+              <LazyRoute>
+                <HomePage />
+              </LazyRoute>
+            }
+          />
         </Route>
 
         {/* Catch-all redirect */}

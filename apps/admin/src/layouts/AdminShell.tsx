@@ -24,6 +24,12 @@ export const ADMIN_NAV_GROUPS: readonly NavGroup[] = [
     ],
   },
   {
+    title: 'Customer Inquiries',
+    items: [
+      { name: 'Trip Inquiries', path: '/inquiries', requiredPermission: Permission.LEADS_READ },
+    ],
+  },
+  {
     title: 'Travel Inventory',
     items: [
       { name: 'Destinations', path: '/destinations', requiredPermission: Permission.DESTINATIONS_READ },
@@ -42,6 +48,7 @@ export const ADMIN_NAV_GROUPS: readonly NavGroup[] = [
 
 export function getHeaderTitle(pathname: string): string {
   if (pathname === '/dashboard') return 'Overview';
+  if (pathname.startsWith('/inquiries')) return 'Trip Inquiries';
   if (pathname.startsWith('/destinations')) return 'Destinations';
   if (pathname.startsWith('/places')) return 'Places';
   if (pathname.startsWith('/hotels')) return 'Hotels';

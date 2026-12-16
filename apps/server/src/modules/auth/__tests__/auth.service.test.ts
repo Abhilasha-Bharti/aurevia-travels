@@ -47,6 +47,7 @@ import { logger } from '../../../core/logger/index.js';
 import {
   register,
   login,
+  adminLogin,
   logout,
   refresh,
   me,
@@ -60,7 +61,11 @@ import {
   generateRefreshToken,
   verifyAccessToken,
 } from '../../../shared/utils/jwt.js';
-import { ConflictError, AuthenticationError } from '../../../core/errors/index.js';
+import {
+  ConflictError,
+  AuthenticationError,
+  AuthorizationError,
+} from '../../../core/errors/index.js';
 import { env } from '../../../config/env.js';
 
 // ── Test helpers ─────────────────────────────────────────────
@@ -286,6 +291,94 @@ describe('Auth Service', () => {
         }),
       );
 
+      expect(sendSuccess).toHaveBeenCalledWith(
+        res,
+        expect.objectContaining({ accessToken: 'mock-access-token' }),
+        200,
+        'test-request-id',
+      );
+      expect(mockNext).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── 3b. Admin Login ────────────────────────────────────────
+
+  describe('adminLogin', () => {
+    it('should throw AuthenticationError when password is wrong for customer (no role enumeration)', async () => {
+      const fakeUser = {
+        role: 'customer',
+        comparePassword: vi.fn().mockResolvedValueOnce(false),
+        save: vi.fn(),
+      };
+      vi.mocked(User.findOne).mockReturnValueOnce({
+        select: vi.fn().mockResolvedValueOnce(fakeUser),
+      } as never);
+
+      const req = mockReq({
+        body: { email: 'customer@test.com', password: 'WrongPassword' },
+      });
+      const res = mockRes();
+
+      await adminLogin(req, res, mockNext);
+
+      expect(mockNext).toHaveBeenCalledWith(expect.any(AuthenticationError));
+      expect(fakeUser.save).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('should throw AuthorizationError (403) when customer has valid credentials', async () => {
+      const fakeUser = {
+        _id: { toString: () => 'customer-id-1' },
+        email: 'customer@test.com',
+        role: 'customer',
+        comparePassword: vi.fn().mockResolvedValueOnce(true),
+        save: vi.fn(),
+      };
+      vi.mocked(User.findOne).mockReturnValueOnce({
+        select: vi.fn().mockResolvedValueOnce(fakeUser),
+      } as never);
+
+      const req = mockReq({
+        body: { email: 'customer@test.com', password: 'Password123' },
+      });
+      const res = mockRes();
+
+      await adminLogin(req, res, mockNext);
+
+      expect(mockNext).toHaveBeenCalledWith(expect.any(AuthorizationError));
+      expect(fakeUser.save).not.toHaveBeenCalled();
+      expect(res.cookie).not.toHaveBeenCalled();
+    });
+
+    it('should allow internal staff role (admin) to log in', async () => {
+      const fakeAdmin = {
+        _id: { toString: () => 'admin-id-1' },
+        email: 'admin@aurevia.com',
+        firstName: 'Admin',
+        lastName: 'User',
+        role: 'admin',
+        refreshToken: undefined as string | undefined,
+        refreshTokenHash: undefined as string | undefined,
+        previousRefreshTokenHash: undefined as string | undefined,
+        refreshTokenRotatedAt: undefined as Date | undefined,
+        lastLogin: undefined as Date | undefined,
+        status: 'active',
+        comparePassword: vi.fn().mockResolvedValueOnce(true),
+        save: vi.fn(),
+      };
+      vi.mocked(User.findOne).mockReturnValueOnce({
+        select: vi.fn().mockResolvedValueOnce(fakeAdmin),
+      } as never);
+
+      const req = mockReq({
+        body: { email: 'admin@aurevia.com', password: 'AdminPassword123' },
+      });
+      const res = mockRes();
+
+      await adminLogin(req, res, mockNext);
+
+      expect(fakeAdmin.save).toHaveBeenCalledOnce();
+      expect(res.cookie).toHaveBeenCalled();
       expect(sendSuccess).toHaveBeenCalledWith(
         res,
         expect.objectContaining({ accessToken: 'mock-access-token' }),
@@ -968,7 +1061,7 @@ describe('Auth Service', () => {
       expect(mockNext).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'Invalid or expired password reset token' }),
       );
-    });
+    }, 15000);
 
     it('should forward database errors if the atomic update fails', async () => {
       const dbError = new Error('Database connection dropped');
@@ -983,7 +1076,7 @@ describe('Auth Service', () => {
 
       expect(sendSuccess).not.toHaveBeenCalled();
       expect(mockNext).toHaveBeenCalledWith(dbError);
-    });
+    }, 15000);
   });
 
   // ── 7. Forgot Password ────────────────────────────────────

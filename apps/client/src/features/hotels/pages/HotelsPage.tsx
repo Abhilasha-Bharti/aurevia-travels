@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { Search, Map } from 'lucide-react';
 import type { AppDispatch, RootState } from '../../../store';
 import { fetchHotels, fetchRegions } from '@/features/hotels/store/hotelSlice';
+import { resolveMediaUrl } from '@/lib/media-utils';
 
 import { Container } from '../../../components/ui/Container';
 import { SectionHeading } from '../../../components/ui/SectionHeading';
@@ -122,11 +123,12 @@ export function HotelsPage() {
                     <Card className="flex h-full flex-col overflow-hidden bg-card transition-colors hover:bg-card/80">
                       <div className="relative aspect-[4/3] w-full overflow-hidden bg-secondary">
                         {(() => {
-                          const cover = (d.media?.[0]?.url || "");
-                          return cover ? (
+                          const coverUrl = resolveMediaUrl(d.media?.[0]?.url);
+                          const coverAlt = d.media?.[0]?.alt || d.name;
+                          return coverUrl ? (
                             <img
-                              src={cover.url}
-                              alt={cover.alt}
+                              src={coverUrl}
+                              alt={coverAlt}
                               className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
                             />
                           ) : (

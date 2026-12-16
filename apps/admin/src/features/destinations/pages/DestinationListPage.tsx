@@ -12,6 +12,7 @@ import {
 import { Badge } from '../../../components/ui/Badge';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 import { Permission, type IDestination, type DestinationStatusValue } from '@aurevia/shared-types';
+import { resolveMediaUrl } from '@/lib/media-utils';
 
 const STATUS_LABELS: Record<DestinationStatusValue, string> = {
   draft: 'Draft',
@@ -27,10 +28,10 @@ const STATUS_BADGE_VARIANT: Record<DestinationStatusValue, 'draft' | 'published'
 
 function getDestinationThumbnail(d: IDestination): string | undefined {
   const primaryMedia = d.media?.find((m) => m.isPrimary);
-  if (primaryMedia?.url) return primaryMedia.url;
-  if (d.media?.[0]?.url) return d.media[0].url;
-  if (d.coverImage) return d.coverImage;
-  if (d.images?.[0]) return d.images[0];
+  if (primaryMedia?.url) return resolveMediaUrl(primaryMedia.url);
+  if (d.media?.[0]?.url) return resolveMediaUrl(d.media[0].url);
+  if (d.coverImage) return resolveMediaUrl(d.coverImage);
+  if (d.images?.[0]) return resolveMediaUrl(d.images[0]);
   return undefined;
 }
 

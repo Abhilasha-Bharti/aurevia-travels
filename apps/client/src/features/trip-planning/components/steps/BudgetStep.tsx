@@ -39,9 +39,10 @@ export function BudgetStep() {
               key={tier.value}
               type="button"
               onClick={() => handleSelectTier(tier.value)}
-              className={`p-6 border transition-colors text-center ${
+              aria-pressed={isSelected}
+              className={`p-6 border transition-colors text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 isSelected 
-                  ? 'border-primary bg-primary/10 text-primary' 
+                  ? 'border-accent bg-accent/10 text-accent font-semibold shadow-[0_0_15px_rgba(212,175,55,0.15)]' 
                   : 'border-border/40 bg-card/30 text-white hover:border-white/20'
               }`}
             >
@@ -52,18 +53,24 @@ export function BudgetStep() {
       </div>
 
       <div className="bg-card/30 p-8 border border-border/40 text-center">
-        <label className="block text-xs font-bold uppercase tracking-widest text-white/50 mb-4">Or enter exact amount (INR)</label>
+        <label htmlFor="custom-budget-input" className="block text-xs font-bold uppercase tracking-widest text-white/50 mb-4">
+          Or enter exact amount (INR)
+        </label>
         <div className="relative max-w-xs mx-auto">
           <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/50 font-heading text-xl">₹</span>
           <input
+            id="custom-budget-input"
             type="number"
-            min="0"
+            min="1"
             value={amount || ''}
             onChange={handleCustomInput}
-            className="w-full bg-background border border-border/60 text-white pl-10 pr-4 py-4 text-xl font-heading focus:outline-none focus:border-primary transition-colors text-center"
-            placeholder="0"
+            className="w-full bg-background border border-border/60 text-white pl-10 pr-4 py-4 text-xl font-heading focus:outline-none focus:border-accent transition-colors text-center"
+            placeholder="e.g. 150000"
           />
         </div>
+        {amount !== null && amount <= 0 && (
+          <p className="text-destructive text-sm mt-3">Please specify a budget greater than ₹0.</p>
+        )}
       </div>
 
       <TripNavigation 
@@ -71,7 +78,7 @@ export function BudgetStep() {
         onBack={() => dispatch(prevStep())} 
         isFirstStep={false} 
         isLastStep={false}
-        canProceed={amount !== null && amount >= 0}
+        canProceed={amount !== null && amount > 0}
       />
     </FadeIn>
   );

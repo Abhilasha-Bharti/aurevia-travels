@@ -87,7 +87,7 @@ export async function archiveHotel(id: string): Promise<void> {
 // ─── Country API calls ──────────────────────────────────────
 
 export async function listCountries(): Promise<ICountry[]> {
-  const response = await adminApiClient.get<SingleResponse<ICountry[]>>('/hotels/countries');
+  const response = await adminApiClient.get<SingleResponse<ICountry[]>>('/destinations/countries');
   return response.data.data;
 }
 
@@ -97,7 +97,7 @@ export async function createCountry(data: {
   slug: string;
 }): Promise<ICountry> {
   const response = await adminApiClient.post<SingleResponse<ICountry>>(
-    '/hotels/countries',
+    '/destinations/countries',
     data,
   );
   return response.data.data;
@@ -107,7 +107,7 @@ export async function createCountry(data: {
 
 export async function listRegions(countryId?: string): Promise<IRegion[]> {
   const response = await adminApiClient.get<SingleResponse<IRegion[]>>(
-    '/hotels/regions',
+    '/destinations/regions',
     { params: countryId ? { countryId } : {} },
   );
   return response.data.data;
@@ -120,7 +120,7 @@ export async function createRegion(data: {
   description?: string;
 }): Promise<IRegion> {
   const response = await adminApiClient.post<SingleResponse<IRegion>>(
-    '/hotels/regions',
+    '/destinations/regions',
     data,
   );
   return response.data.data;
@@ -208,7 +208,7 @@ export async function listRoomsAdmin(
   params: Partial<RoomQueryInput> = {},
 ): Promise<PaginatedResponse<IRoom>> {
   const response = await adminApiClient.get<PaginatedResponse<IRoom>>(
-    `/hotels/${hotelId}/rooms`,
+    `/hotels/admin/${hotelId}/rooms`,
     { params },
   );
   return response.data;
@@ -216,7 +216,7 @@ export async function listRoomsAdmin(
 
 export async function getRoomByIdAdmin(id: string): Promise<IRoom> {
   const response = await adminApiClient.get<SingleResponse<IRoom>>(
-    `/rooms/${id}`,
+    `/rooms/admin/${id}`,
   );
   return response.data.data;
 }

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import type { AppDispatch } from '../../../store';
 import { fetchPlaceBySlug } from '../store/placeSlice';
+import { resolveMediaUrl } from '@/lib/media-utils';
 import { Container } from '../../../components/ui/Container';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -45,7 +46,7 @@ export function PlaceDetailPage() {
     );
   }
 
-  const gallery = place.media?.map((m: any) => ({ url: m.url, alt: m.alt || 'Place image' })) || [];
+  const gallery = place.media?.map((m: any) => ({ url: resolveMediaUrl(m.url), alt: m.alt || 'Place image' })) || [];
   const cover = gallery.length > 0 ? gallery[0].url : '';
 
   return (

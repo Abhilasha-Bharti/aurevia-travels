@@ -14,7 +14,7 @@ export const listHotels = async (req: Request, res: Response, next: NextFunction
 
 export const listHotelsAdmin = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const result = await hotelService.listHotels(req.query as any);
+    const result = await hotelService.listHotelsAdmin(req.query as any);
     res.json({ success: true, ...result });
   } catch (error) {
     next(error);
@@ -77,9 +77,27 @@ export const listRooms = async (req: Request, res: Response, next: NextFunction)
   }
 };
 
+export const listRoomsAdmin = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await hotelService.listRoomsAdmin(req.params.hotelId as string, req.query as any);
+    res.json({ success: true, ...result });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getRoomById = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const room = await hotelService.getRoomById(req.params.id as string);
+    res.json({ success: true, data: room });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getRoomByIdAdmin = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const room = await hotelService.getRoomByIdAdmin(req.params.id as string);
     res.json({ success: true, data: room });
   } catch (error) {
     next(error);

@@ -55,6 +55,9 @@ export const env = {
   refreshCookieDomain: process.env.REFRESH_COOKIE_DOMAIN?.trim() || undefined,
   refreshGracePeriodMs: parseInt(process.env.REFRESH_GRACE_PERIOD_MS || '2000', 10),
 
+  // Reverse proxy hop trust (exact hop count in production, never boolean true)
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.NODE_ENV),
+
   // Computed
   get isDevelopment() {
     return this.nodeEnv === 'development';
@@ -66,6 +69,32 @@ export const env = {
     return this.nodeEnv === 'test';
   },
 };
+
+/**
+ * Parses TRUST_PROXY safely as an explicit non-negative proxy hop integer.
+ * Rejects permissive boolean `true` or malformed values to prevent X-Forwarded-For spoofing.
+ */
+export function parseTrustProxy(raw?: string, nodeEnv = 'development'): number {
+  if (raw === undefined || raw.trim() === '') {
+    return nodeEnv === 'production' ? 1 : 0;
+  }
+
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'false') {
+    return 0;
+  }
+  if (normalized === 'true') {
+    throw new Error(
+      'Invalid TRUST_PROXY: "true" blindly trusts arbitrary proxies. Set an explicit hop count (e.g. "1" or "0").',
+    );
+  }
+
+  const hops = Number(normalized);
+  if (!Number.isInteger(hops) || hops < 0) {
+    throw new Error(`Invalid TRUST_PROXY: "${raw}". Must be a non-negative integer hop count.`);
+  }
+  return hops;
+}
 
 /**
  * Known public suffixes and hosting platform domains where shared cookies are prohibited

@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { getDestinationCoverImage, getDestinationGallery } from '../../../lib/media-utils';
+import {
+  getDestinationCoverImage,
+  getDestinationGallery,
+  resolveMediaUrl,
+} from '../../../lib/media-utils';
 import { createInquirySchema } from '@aurevia/validation';
 import type { IDestination } from '@aurevia/shared-types';
 
@@ -200,6 +204,32 @@ describe('Customer Destination Media & Presentation Logic', () => {
         expect(issues).toContain('name');
         expect(issues).toContain('email');
       }
+    });
+  });
+
+  describe('resolveMediaUrl', () => {
+    it('keeps relative /uploads paths intact when API base URL is relative proxy mode', () => {
+      expect(resolveMediaUrl('/uploads/aurevia/dest/hero.png', '/api/v1')).toBe(
+        '/uploads/aurevia/dest/hero.png',
+      );
+      expect(resolveMediaUrl('/uploads/aurevia/dest/hero.png', undefined)).toBe(
+        '/uploads/aurevia/dest/hero.png',
+      );
+    });
+
+    it('prefixes relative /uploads paths with backend origin when VITE_API_BASE_URL is absolute', () => {
+      expect(
+        resolveMediaUrl('/uploads/aurevia/dest/hero.png', 'https://api.aurevia.com/api/v1'),
+      ).toBe('https://api.aurevia.com/uploads/aurevia/dest/hero.png');
+    });
+
+    it('leaves Cloudinary HTTPS, external URLs, and non-upload static paths untouched', () => {
+      expect(
+        resolveMediaUrl('https://res.cloudinary.com/demo/image/upload/v1/lake.png', 'https://api.aurevia.com/api/v1'),
+      ).toBe('https://res.cloudinary.com/demo/image/upload/v1/lake.png');
+      expect(resolveMediaUrl('/images/static-hero.jpg', 'https://api.aurevia.com/api/v1')).toBe(
+        '/images/static-hero.jpg',
+      );
     });
   });
 });
