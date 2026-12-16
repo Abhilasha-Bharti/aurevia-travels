@@ -14,7 +14,7 @@ services:
   - type: web
     name: aurevia-api-staging
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install && npm run build -w packages/shared-types && npm run build -w packages/validation && npm run build -w apps/server
     startCommand: npm run start -w apps/server
     healthCheckPath: /health
