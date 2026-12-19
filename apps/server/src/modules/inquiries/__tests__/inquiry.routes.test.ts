@@ -92,6 +92,15 @@ function unauthorizedViewerAuthHeader() {
   return 'Bearer valid.viewer.token';
 }
 
+function customerAuthHeader() {
+  (verifyAccessToken as any).mockReturnValue({
+    userId: 'customer-user-1',
+    role: UserRole.CUSTOMER,
+    email: 'customer@example.com',
+  });
+  return 'Bearer valid.customer.token';
+}
+
 describe('Inquiry Routes — Integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -387,6 +396,36 @@ describe('Inquiry Routes — Integration', () => {
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
       expect(res.body.error.code).toBe('CONFLICT');
+    });
+
+    it('rejects CUSTOMER role from protected inquiry read and status routes with 403', async () => {
+      const customerHeader = customerAuthHeader();
+
+      const listRes = await request(app)
+        .get('/api/v1/inquiries')
+        .set('Authorization', customerHeader);
+      const getRes = await request(app)
+        .get('/api/v1/inquiries/inq-123')
+        .set('Authorization', customerHeader);
+      const patchRes = await request(app)
+        .patch('/api/v1/inquiries/inq-123/status')
+        .set('Authorization', customerHeader)
+        .send({ status: 'contacted', expectedStatus: 'new' });
+
+      expect(listRes.status).toBe(403);
+      expect(getRes.status).toBe(403);
+      expect(patchRes.status).toBe(403);
+    });
+
+    it('rejects MANAGER role (read-only leads permission) on PATCH /:id/status with 403', async () => {
+      const res = await request(app)
+        .patch('/api/v1/inquiries/inq-123/status')
+        .set('Authorization', managerAuthHeader())
+        .send({ status: 'contacted', expectedStatus: 'new' });
+
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(inquiryService.updateInquiryStatus).not.toHaveBeenCalled();
     });
   });
 });

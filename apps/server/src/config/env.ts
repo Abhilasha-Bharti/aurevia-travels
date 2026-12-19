@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { parseMongoUri } from './mongoUri.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,6 +19,7 @@ export const env = {
 
   // Database
   mongodbUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/aurevia_dev',
+  mongodbDbName: process.env.MONGODB_DB_NAME?.trim() || undefined,
 
   // JWT (durations in seconds)
   jwtAccessSecret: process.env.JWT_ACCESS_SECRET || '',
@@ -28,11 +30,14 @@ export const env = {
   // CORS
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:5174')
     .split(',')
-    .map((o) => o.trim()),
+    .map((o) => o.trim())
+    .filter(Boolean),
 
   // Rate Limiting
-  rateLimitWindowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10),
-  rateLimitMaxRequests: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10),
+  rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || '900000'),
+  rateLimitMaxRequests: Number(process.env.RATE_LIMIT_MAX_REQUESTS || '100'),
+  authRateLimitWindowMs: Number(process.env.AUTH_RATE_LIMIT_WINDOW_MS || '900000'),
+  authRateLimitMaxRequests: Number(process.env.AUTH_RATE_LIMIT_MAX_REQUESTS || '20'),
 
   // Logging
   logLevel: process.env.LOG_LEVEL || 'debug',
@@ -196,54 +201,241 @@ export function validateCookieConfig(config: {
   }
 }
 
+export interface EnvValidationInput {
+  nodeEnv: string;
+  isProduction: boolean;
+  isTest: boolean;
+  mongodbUri: string;
+  mongodbUriRaw?: string;
+  mongodbDbName?: string;
+  jwtAccessSecret: string;
+  jwtRefreshSecret: string;
+  corsOrigins: string[];
+  corsOriginsRaw?: string;
+  mediaStorageProvider?: string;
+  cloudinary: {
+    cloudName: string;
+    apiKey: string;
+    apiSecret: string;
+  };
+  refreshCookieSameSite: string;
+  refreshCookieSecure: boolean;
+  refreshCookieDomain?: string;
+  refreshGracePeriodMs: number;
+  trustProxy: number;
+  rateLimitWindowMs?: number;
+  rateLimitMaxRequests?: number;
+  authRateLimitWindowMs?: number;
+  authRateLimitMaxRequests?: number;
+}
+
+const MIN_PRODUCTION_SECRET_LENGTH = 32;
+const DISALLOWED_PLACEHOLDER_PATTERNS = [
+  /^change_?me/i,
+  /^placeholder/i,
+  /^your[-_]/i,
+  /^example/i,
+  /^(secret|default|dev[-_]?secret|test[-_]?secret)$/i,
+];
+
+function isPlaceholderSecret(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  return DISALLOWED_PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(trimmed));
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const normalized = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '0.0.0.0'
+  );
+}
+
+function validatePositiveRateLimitInt(name: string, value: number | undefined): void {
+  if (value !== undefined && (!Number.isInteger(value) || value <= 0)) {
+    throw new Error(`Invalid ${name}: must be a positive integer.`);
+  }
+}
+
+/**
+ * Pure, testable environment configuration validator.
+ * Never logs or includes secret values in thrown error messages.
+ */
+export function validateEnvConfig(config: EnvValidationInput): void {
+  // Validate cookie, CSRF, rate-limit, and reverse-proxy configuration in all environments
+  validateCookieConfig({
+    sameSite: config.refreshCookieSameSite,
+    secure: config.refreshCookieSecure,
+    domain: config.refreshCookieDomain,
+    gracePeriodMs: config.refreshGracePeriodMs,
+  });
+
+  if (!Number.isInteger(config.trustProxy) || config.trustProxy < 0) {
+    throw new Error('Invalid TRUST_PROXY: must be a non-negative integer hop count.');
+  }
+
+  validatePositiveRateLimitInt('RATE_LIMIT_WINDOW_MS', config.rateLimitWindowMs);
+  validatePositiveRateLimitInt('RATE_LIMIT_MAX_REQUESTS', config.rateLimitMaxRequests);
+  validatePositiveRateLimitInt('AUTH_RATE_LIMIT_WINDOW_MS', config.authRateLimitWindowMs);
+  validatePositiveRateLimitInt('AUTH_RATE_LIMIT_MAX_REQUESTS', config.authRateLimitMaxRequests);
+
+  // Only enforce secret/database/origin checks outside test mode
+  if (config.isTest) {
+    return;
+  }
+
+  const required: Array<{ key: string; value: string }> = [
+    { key: 'JWT_ACCESS_SECRET', value: config.jwtAccessSecret },
+    { key: 'JWT_REFRESH_SECRET', value: config.jwtRefreshSecret },
+  ];
+
+  const missing = required.filter(
+    (r) => !r.value || r.value.startsWith('CHANGE_ME'),
+  );
+
+  if (missing.length > 0) {
+    const keys = missing.map((r) => r.key).join(', ');
+    throw new Error(
+      `Missing or placeholder environment variables: ${keys}. ` +
+        `Copy .env.example to apps/server/.env and set real values.`,
+    );
+  }
+
+  if (!config.isProduction) {
+    return;
+  }
+
+  // Production-only strict validation (applies to staging and commercial production)
+  if (!config.mongodbUriRaw || !config.mongodbUriRaw.trim()) {
+    throw new Error('Missing required MONGODB_URI in production environment.');
+  }
+
+  const mongoParts = parseMongoUri(config.mongodbUri);
+  if (mongoParts.hosts.length === 0 || mongoParts.hosts.some(isLocalHostname)) {
+    throw new Error(
+      'Invalid production MONGODB_URI: localhost or loopback database hosts are not allowed in production.',
+    );
+  }
+  if (!mongoParts.dbName || mongoParts.dbName.toLowerCase() === 'test') {
+    throw new Error(
+      'Invalid production MONGODB_URI: an explicit non-test database name (e.g. "/aurevia_staging") is required.',
+    );
+  }
+  if (mongoParts.dbName === 'aurevia_dev') {
+    throw new Error(
+      'Invalid production MONGODB_URI: production/staging cannot target the local development database "aurevia_dev".',
+    );
+  }
+  if (config.mongodbDbName && mongoParts.dbName !== config.mongodbDbName) {
+    throw new Error(
+      `Invalid production MONGODB_URI: database path "${mongoParts.dbName}" does not match MONGODB_DB_NAME "${config.mongodbDbName}".`,
+    );
+  }
+
+  if (!config.corsOriginsRaw || !config.corsOriginsRaw.trim() || config.corsOrigins.length === 0) {
+    throw new Error('Missing required CORS_ORIGINS in production environment.');
+  }
+
+  for (const origin of config.corsOrigins) {
+    if (origin === '*') {
+      throw new Error('Invalid production CORS_ORIGINS: wildcard "*" is not allowed.');
+    }
+    let parsedOrigin: URL;
+    try {
+      parsedOrigin = new URL(origin);
+    } catch {
+      throw new Error(`Invalid production CORS_ORIGINS entry "${origin}": must be a valid HTTPS origin URL.`);
+    }
+    if (isLocalHostname(parsedOrigin.hostname)) {
+      throw new Error(
+        `Invalid production CORS_ORIGINS entry "${origin}": localhost/loopback origins are not allowed in production.`,
+      );
+    }
+    if (parsedOrigin.protocol !== 'https:') {
+      throw new Error(
+        `Invalid production CORS_ORIGINS entry "${origin}": HTTPS is required in production.`,
+      );
+    }
+  }
+
+  if (
+    isPlaceholderSecret(config.jwtAccessSecret) ||
+    isPlaceholderSecret(config.jwtRefreshSecret)
+  ) {
+    throw new Error(
+      'Invalid production JWT secrets: placeholder or default values are not allowed for JWT_ACCESS_SECRET or JWT_REFRESH_SECRET.',
+    );
+  }
+
+  if (
+    config.jwtAccessSecret.trim().length < MIN_PRODUCTION_SECRET_LENGTH ||
+    config.jwtRefreshSecret.trim().length < MIN_PRODUCTION_SECRET_LENGTH
+  ) {
+    throw new Error(
+      `Invalid production JWT secrets: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must each be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters.`,
+    );
+  }
+
+  if (config.jwtAccessSecret === config.jwtRefreshSecret) {
+    throw new Error(
+      'Invalid production JWT secrets: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be distinct values.',
+    );
+  }
+
+  if (!config.refreshCookieSecure) {
+    throw new Error(
+      'Invalid production cookie configuration: REFRESH_COOKIE_SECURE must be true in production.',
+    );
+  }
+
+  // In production, enforce that Cloudinary credentials are provided and non-placeholder unless explicitly overridden
+  if (config.mediaStorageProvider !== 'local') {
+    const cloudRequired = [
+      { key: 'CLOUDINARY_CLOUD_NAME', value: config.cloudinary.cloudName },
+      { key: 'CLOUDINARY_API_KEY', value: config.cloudinary.apiKey },
+      { key: 'CLOUDINARY_API_SECRET', value: config.cloudinary.apiSecret },
+    ];
+    const missingCloud = cloudRequired.filter(
+      (r) => !r.value || isPlaceholderSecret(r.value),
+    );
+    if (missingCloud.length > 0) {
+      throw new Error(
+        `Production cloud storage credentials missing or placeholder: ${missingCloud.map((r) => r.key).join(', ')}. ` +
+          `Configure Cloudinary credentials in your production hosting environment.`,
+      );
+    }
+  }
+}
+
 /**
  * Validate that required environment variables are set.
  * Call once at startup.
  */
 export function validateEnv(): void {
-  // Validate cookie and CSRF configuration
-  validateCookieConfig({
-    sameSite: env.refreshCookieSameSite,
-    secure: env.refreshCookieSecure,
-    domain: env.refreshCookieDomain,
-    gracePeriodMs: env.refreshGracePeriodMs,
+  validateEnvConfig({
+    nodeEnv: env.nodeEnv,
+    isProduction: env.isProduction,
+    isTest: env.isTest,
+    mongodbUri: env.mongodbUri,
+    mongodbUriRaw: process.env.MONGODB_URI,
+    mongodbDbName: env.mongodbDbName,
+    jwtAccessSecret: env.jwtAccessSecret,
+    jwtRefreshSecret: env.jwtRefreshSecret,
+    corsOrigins: env.corsOrigins,
+    corsOriginsRaw: process.env.CORS_ORIGINS,
+    mediaStorageProvider: process.env.MEDIA_STORAGE_PROVIDER,
+    cloudinary: env.cloudinary,
+    refreshCookieSameSite: env.refreshCookieSameSite,
+    refreshCookieSecure: env.refreshCookieSecure,
+    refreshCookieDomain: env.refreshCookieDomain,
+    refreshGracePeriodMs: env.refreshGracePeriodMs,
+    trustProxy: env.trustProxy,
+    rateLimitWindowMs: env.rateLimitWindowMs,
+    rateLimitMaxRequests: env.rateLimitMaxRequests,
+    authRateLimitWindowMs: env.authRateLimitWindowMs,
+    authRateLimitMaxRequests: env.authRateLimitMaxRequests,
   });
-
-  const required: Array<{ key: string; value: string }> = [
-    { key: 'JWT_ACCESS_SECRET', value: env.jwtAccessSecret },
-    { key: 'JWT_REFRESH_SECRET', value: env.jwtRefreshSecret },
-  ];
-
-  // Only enforce in non-test environments
-  if (!env.isTest) {
-    const missing = required.filter(
-      (r) => !r.value || r.value.startsWith('CHANGE_ME'),
-    );
-
-    if (missing.length > 0) {
-      const keys = missing.map((r) => r.key).join(', ');
-      throw new Error(
-        `Missing or placeholder environment variables: ${keys}. ` +
-          `Copy .env.example to apps/server/.env and set real values.`,
-      );
-    }
-
-    // In production, enforce that Cloudinary credentials are provided
-    if (env.isProduction && process.env.MEDIA_STORAGE_PROVIDER !== 'local') {
-      const cloudRequired = [
-        { key: 'CLOUDINARY_CLOUD_NAME', value: env.cloudinary.cloudName },
-        { key: 'CLOUDINARY_API_KEY', value: env.cloudinary.apiKey },
-        { key: 'CLOUDINARY_API_SECRET', value: env.cloudinary.apiSecret },
-      ];
-      const missingCloud = cloudRequired.filter(
-        (r) => !r.value || r.value.startsWith('CHANGE_ME'),
-      );
-      if (missingCloud.length > 0) {
-        throw new Error(
-          `Production cloud storage credentials missing: ${missingCloud.map((r) => r.key).join(', ')}. ` +
-            `Configure Cloudinary credentials in your production hosting environment.`,
-        );
-      }
-    }
-  }
 }

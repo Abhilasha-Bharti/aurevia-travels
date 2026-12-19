@@ -154,6 +154,15 @@ describe('Dashboard Routes — RBAC Alignment & Overview Access', () => {
         expect(res.body.success).toBe(true);
       });
 
+      it('should allow access to PARTNER_MANAGER role', async () => {
+        const res = await request(app)
+          .get('/dashboard/overview')
+          .set('Authorization', `Bearer role:${UserRole.PARTNER_MANAGER}`);
+
+        expect(res.status).toBe(200);
+        expect(res.body.success).toBe(true);
+      });
+
       it('should allow access to VIEWER role', async () => {
         const res = await request(app)
           .get('/dashboard/overview')
@@ -172,14 +181,14 @@ describe('Dashboard Routes — RBAC Alignment & Overview Access', () => {
         expect(res.body.success).toBe(false);
       });
 
-      it('should reject CUSTOMER role with 403 Forbidden', async () => {
+      it('should reject CUSTOMER role at requireInternalRole before permission check with 403 Forbidden', async () => {
         const res = await request(app)
           .get('/dashboard/overview')
           .set('Authorization', `Bearer role:${UserRole.CUSTOMER}`);
 
         expect(res.status).toBe(403);
         expect(res.body.success).toBe(false);
-        expect(res.body.error.message).toContain('Permission');
+        expect(res.body.error.message).toContain('Admin portal access');
       });
 
       it('should reject authenticated user with no role assigned with 403 Forbidden', async () => {
@@ -189,6 +198,7 @@ describe('Dashboard Routes — RBAC Alignment & Overview Access', () => {
 
         expect(res.status).toBe(403);
         expect(res.body.success).toBe(false);
+        expect(res.body.error.message).toContain('Admin portal access');
       });
     });
   });

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { authenticate } from '../../core/middleware/authenticate.js';
+import { requireInternalRole } from '../../core/middleware/requireInternalRole.js';
 import { authorize } from '../../core/middleware/authorize.js';
 import { validate } from '../../core/middleware/validate.js';
 import { Permission } from '@aurevia/shared-types';
@@ -39,6 +40,7 @@ router.post('/', inquiryRateLimiter, validate(createInquirySchema), inquiryContr
 router.get(
   '/',
   authenticate,
+  requireInternalRole,
   authorize(Permission.LEADS_READ),
   validate(inquiryQuerySchema, 'query'),
   inquiryController.listInquiries,
@@ -52,6 +54,7 @@ router.get(
 router.get(
   '/:id',
   authenticate,
+  requireInternalRole,
   authorize(Permission.LEADS_READ),
   inquiryController.getInquiryById,
 );
@@ -64,6 +67,7 @@ router.get(
 router.patch(
   '/:id/status',
   authenticate,
+  requireInternalRole,
   authorize(Permission.LEADS_UPDATE),
   validate(updateInquiryStatusSchema),
   inquiryController.updateInquiryStatus,

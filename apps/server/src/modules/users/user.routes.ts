@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from '../../core/middleware/authenticate.js';
+import { requireInternalRole } from '../../core/middleware/requireInternalRole.js';
 import { authorize } from '../../core/middleware/authorize.js';
 import { validate } from '../../core/middleware/validate.js';
 import { Permission } from '@aurevia/shared-types';
@@ -13,8 +14,8 @@ import {
 
 const router = Router();
 
-// Protect all user routes
-router.use(authenticate);
+// Protect all user/employee management routes with authentication + internal staff role check
+router.use(authenticate, requireInternalRole);
 
 /**
  * @route   GET /api/v1/users

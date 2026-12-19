@@ -1,16 +1,26 @@
 import { FilterQuery, SortOrder } from 'mongoose';
 import { User, type IUserDocument } from './user.model.js';
-import { ConflictError, NotFoundError, AuthorizationError } from '../../core/errors/index.js';
+import { ConflictError, NotFoundError, AuthorizationError, ValidationError } from '../../core/errors/index.js';
 import type { 
   CreateEmployeeInput, 
   UpdateEmployeeInput, 
   UpdateEmployeeStatusInput,
   EmployeeQueryInput
 } from '@aurevia/validation';
-import type { UserRoleType, UserStatusType } from '@aurevia/shared-types';
+import { UserRole, type UserRoleType, type UserStatusType } from '@aurevia/shared-types';
 import { checkHierarchy } from '../../core/middleware/requireHierarchy.js';
 
 // ─── Helpers ───────────────────────────────────────────────
+
+export const MAX_EMPLOYEE_SEARCH_LENGTH = 100;
+
+/**
+ * Escape RegExp metacharacters in user-supplied search strings to prevent
+ * invalid regex syntax errors or ReDoS vectors in MongoDB $regex filters.
+ */
+export function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 function formatEmployeeResponse(user: IUserDocument) {
   return {
@@ -68,11 +78,16 @@ export async function getEmployees(query: EmployeeQueryInput) {
     role: { $ne: 'customer' }
   };
 
-  if (search) {
+  const trimmedSearch = search?.trim();
+  if (trimmedSearch && trimmedSearch.length > MAX_EMPLOYEE_SEARCH_LENGTH) {
+    throw new ValidationError(`Search query must not exceed ${MAX_EMPLOYEE_SEARCH_LENGTH} characters`);
+  }
+  if (trimmedSearch) {
+    const escaped = escapeRegex(trimmedSearch);
     filter.$or = [
-      { firstName: { $regex: search, $options: 'i' } },
-      { lastName: { $regex: search, $options: 'i' } },
-      { email: { $regex: search, $options: 'i' } },
+      { firstName: { $regex: escaped, $options: 'i' } },
+      { lastName: { $regex: escaped, $options: 'i' } },
+      { email: { $regex: escaped, $options: 'i' } },
     ];
   }
 
@@ -104,11 +119,16 @@ export async function getEmployees(query: EmployeeQueryInput) {
   };
 }
 
-export async function getEmployeeById(id: string) {
+async function findInternalEmployeeOrThrow(id: string): Promise<IUserDocument> {
   const user = await User.findById(id);
-  if (!user) {
+  if (!user || user.role === UserRole.CUSTOMER) {
     throw new NotFoundError('Employee');
   }
+  return user;
+}
+
+export async function getEmployeeById(id: string) {
+  const user = await findInternalEmployeeOrThrow(id);
   return formatEmployeeResponse(user);
 }
 
@@ -118,10 +138,7 @@ export async function updateEmployee(
   currentUserRole: UserRoleType,
   currentUserId: string
 ) {
-  const user = await User.findById(id);
-  if (!user) {
-    throw new NotFoundError('Employee');
-  }
+  const user = await findInternalEmployeeOrThrow(id);
 
   // Prevent modifying Super Admin unless you are Super Admin
   if (user.role === 'super_admin' && currentUserRole !== 'super_admin') {
@@ -160,10 +177,7 @@ export async function updateEmployeeStatus(
     throw new AuthorizationError('You cannot change your own status');
   }
 
-  const user = await User.findById(id);
-  if (!user) {
-    throw new NotFoundError('Employee');
-  }
+  const user = await findInternalEmployeeOrThrow(id);
 
   // Prevent modifying Super Admin unless you are Super Admin
   if (user.role === 'super_admin' && currentUserRole !== 'super_admin') {

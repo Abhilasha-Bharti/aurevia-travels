@@ -53,7 +53,7 @@ export type UpdateEmployeeStatusInput = z.infer<typeof updateEmployeeStatusSchem
 export const employeeQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
-  search: z.string().optional(),
+  search: z.string().trim().max(100, 'Search query must not exceed 100 characters').optional(),
   role: z.enum(userRoleValues).optional(),
   status: z.enum(userStatusValues).optional(),
   sortBy: z.enum(['createdAt', 'firstName', 'lastName', 'email', 'lastLogin']).default('createdAt'),
