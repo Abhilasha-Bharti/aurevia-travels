@@ -21,21 +21,25 @@ vi.mock('../../../core/middleware/authenticate.js', () => ({
     }
 
     if (authHeader === 'Bearer valid') {
-      req.user = { id: 'u1', role: UserRole.ADMIN };
+      req.user = { id: 'u1', role: UserRole.ADMIN, portal: 'admin' };
       return next();
     }
     if (authHeader === 'Bearer custom') {
-      req.user = { id: 'u1', role: UserRole.CUSTOMER };
+      req.user = { id: 'u1', role: UserRole.CUSTOMER, portal: 'client' };
       return next();
     }
     if (authHeader === 'Bearer norole') {
-      req.user = { id: 'u1' };
+      req.user = { id: 'u1', portal: 'admin' };
       return next();
     }
 
     if (authHeader.startsWith('Bearer role:')) {
       const role = authHeader.replace('Bearer role:', '');
-      req.user = { id: `u-${role}`, role };
+      req.user = {
+        id: `u-${role}`,
+        role,
+        portal: role === UserRole.CUSTOMER ? 'client' : 'admin',
+      };
       return next();
     }
 

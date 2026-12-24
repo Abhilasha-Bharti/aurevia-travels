@@ -9,7 +9,11 @@ process.env.CORS_ORIGINS = 'http://localhost:5173';
 
 vi.mock('../auth.service.js', () => ({
   register: vi.fn((_req, res) => res.status(201).json({ success: true })),
+  clientRegister: vi.fn((_req, res) => res.status(201).json({ success: true })),
   login: vi.fn((_req, res) =>
+    res.status(200).json({ success: true, data: { accessToken: 'tok' } }),
+  ),
+  clientLogin: vi.fn((_req, res) =>
     res.status(200).json({ success: true, data: { accessToken: 'tok' } }),
   ),
   adminLogin: vi.fn((_req, res) =>
@@ -18,10 +22,21 @@ vi.mock('../auth.service.js', () => ({
   refresh: vi.fn((_req, res) =>
     res.status(200).json({ success: true, data: { accessToken: 'refreshed-tok' } }),
   ),
+  adminRefresh: vi.fn((_req, res) =>
+    res.status(200).json({ success: true, data: { accessToken: 'admin-refreshed-tok' } }),
+  ),
+  clientRefresh: vi.fn((_req, res) =>
+    res.status(200).json({ success: true, data: { accessToken: 'client-refreshed-tok' } }),
+  ),
   logout: vi.fn((_req, res) => res.status(200).json({ success: true })),
+  adminLogout: vi.fn((_req, res) => res.status(200).json({ success: true })),
+  clientLogout: vi.fn((_req, res) => res.status(200).json({ success: true })),
   me: vi.fn((_req, res) => res.status(200).json({ success: true })),
   forgotPassword: vi.fn((_req, res) => res.status(200).json({ success: true })),
   resetPassword: vi.fn((_req, res) => res.status(200).json({ success: true })),
+  changePassword: vi.fn((_req, res) =>
+    res.status(200).json({ success: true, data: { requiresReauth: true } }),
+  ),
 }));
 
 import { createAuthRouter } from '../auth.routes.js';
@@ -169,5 +184,51 @@ describe('Auth Rate Limiting — Sensitive Endpoints & Route Independence', () =
     expect(ip1First.status).toBe(200);
     expect(ip1Second.status).toBe(429);
     expect(ip2First.status).toBe(200);
+  });
+
+  it('rejects unauthenticated requests to /admin/change-password cleanly', async () => {
+    const app = createRateLimitedTestApp(2);
+    const res = await request(app)
+      .post('/api/v1/auth/admin/change-password')
+      .send({ currentPassword: 'OldPassword123!', newPassword: 'NewPassword123!' });
+
+    expect(res.status).toBe(401);
+  });
+
+  it('enforces rate limits on /client/login and /client/register while keeping /admin/refresh and /client/refresh unblocked', async () => {
+    const app = createRateLimitedTestApp(1);
+
+    await request(app)
+      .post('/api/v1/auth/client/login')
+      .send({ email: 'cust@example.com', password: 'Password1!' });
+    const blockedClientLogin = await request(app)
+      .post('/api/v1/auth/client/login')
+      .send({ email: 'cust@example.com', password: 'Password1!' });
+    expect(blockedClientLogin.status).toBe(429);
+
+    await request(app).post('/api/v1/auth/client/register').send({
+      email: 'new2@example.com',
+      password: 'Password123!',
+      firstName: 'Eleanor',
+      lastName: 'Vance',
+    });
+    const blockedClientReg = await request(app).post('/api/v1/auth/client/register').send({
+      email: 'new3@example.com',
+      password: 'Password123!',
+      firstName: 'Eleanor',
+      lastName: 'Vance',
+    });
+    expect(blockedClientReg.status).toBe(429);
+
+    const adminRefreshRes = await request(app)
+      .post('/api/v1/auth/admin/refresh')
+      .set('Origin', 'http://localhost:5173')
+      .set('X-Requested-With', 'XMLHttpRequest');
+    const clientRefreshRes = await request(app)
+      .post('/api/v1/auth/client/refresh')
+      .set('Origin', 'http://localhost:5173')
+      .set('X-Requested-With', 'XMLHttpRequest');
+    expect(adminRefreshRes.status).toBe(200);
+    expect(clientRefreshRes.status).toBe(200);
   });
 });

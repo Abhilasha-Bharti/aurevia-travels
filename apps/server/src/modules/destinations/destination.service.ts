@@ -4,15 +4,69 @@ import {
   NotFoundError,
   ConflictError,
   ValidationError,
+  InternalError,
 } from '../../core/errors/index.js';
+import { env } from '../../config/env.js';
 import { logger } from '../../core/logger/index.js';
-import type {
-  CreateDestinationInput,
-  UpdateDestinationInput,
-  DestinationQueryInput,
-  CreateCountryInput,
-  CreateRegionInput,
+import {
+  DESTINATION_MEDIA_IMAGE_FORMATS,
+  DESTINATION_MEDIA_MAX_IMAGE_BYTES,
+  DESTINATION_MEDIA_MAX_IMAGE_SIZE_MIB,
+  DESTINATION_MEDIA_MAX_VIDEO_BYTES,
+  DESTINATION_MEDIA_MAX_VIDEO_SIZE_MIB,
+  DESTINATION_MEDIA_VIDEO_FORMATS,
+  type CreateDestinationInput,
+  type UpdateDestinationInput,
+  type DestinationQueryInput,
+  type CreateCountryInput,
+  type CreateRegionInput,
+  type SignDestinationMediaUploadInput,
+  type FinalizeDestinationMediaInput,
 } from '@aurevia/validation';
+
+// ─── Serialization Helper ───────────────────────────────────
+
+/**
+ * Normalize `.lean()` Mongoose documents so consumers always receive `id`
+ * alongside stringified reference IDs matching `toJSON()` schema output.
+ */
+function serializeLeanEntity<T extends object>(doc: T): T {
+  if (!doc || typeof doc !== 'object') return doc;
+  const out: Record<string, unknown> = { ...(doc as Record<string, unknown>) };
+
+  if (typeof out.id !== 'string' && out._id !== undefined && out._id !== null) {
+    out.id = String(out._id);
+  }
+  if (out.country !== undefined && out.country !== null) {
+    out.country =
+      typeof out.country === 'object' && '_id' in (out.country as object)
+        ? String((out.country as { _id: unknown })._id)
+        : String(out.country);
+  }
+  if (out.region !== undefined && out.region !== null) {
+    out.region =
+      typeof out.region === 'object' && '_id' in (out.region as object)
+        ? String((out.region as { _id: unknown })._id)
+        : String(out.region);
+  }
+  if (Array.isArray(out.media)) {
+    out.media = out.media.map((m) => {
+      if (!m || typeof m !== 'object') return m;
+      const item = m as Record<string, unknown>;
+      return {
+        ...item,
+        id:
+          typeof item.id === 'string'
+            ? item.id
+            : item._id !== undefined && item._id !== null
+              ? String(item._id)
+              : '',
+      };
+    });
+  }
+
+  return out as T;
+}
 
 // ─── Helpers ───────────────────────────────────────────────
 
@@ -33,10 +87,13 @@ function generateSlug(name: string): string {
 // ─── Country Service ───────────────────────────────────────
 
 /**
- * Return all active countries, sorted by name.
+ * Return all active countries, ordered by display order then name.
  */
 export async function listCountries() {
-  return Country.find({ isActive: true }).sort({ name: 1 }).lean();
+  const countries = await Country.find({ isActive: true })
+    .sort({ sortOrder: 1, name: 1 })
+    .lean();
+  return countries.map((c) => serializeLeanEntity(c));
 }
 
 /**
@@ -56,7 +113,10 @@ export async function createCountry(data: CreateCountryInput) {
     const country = await Country.create({
       name: data.name,
       code: data.code.toUpperCase(),
+      alpha3Code: data.alpha3Code?.toUpperCase(),
       slug: data.slug,
+      isActive: data.isActive ?? true,
+      sortOrder: data.sortOrder ?? 0,
     });
 
     logger.info({ countryId: country._id }, 'Country created');
@@ -74,7 +134,7 @@ export async function createCountry(data: CreateCountryInput) {
 // ─── Region Service ────────────────────────────────────────
 
 /**
- * Return active regions, optionally filtered by country.
+ * Return active regions, optionally filtered by country, ordered by sortOrder then name.
  */
 export async function listRegions(countryId?: string) {
   const filter: Record<string, unknown> = { isActive: true };
@@ -86,7 +146,10 @@ export async function listRegions(countryId?: string) {
     }
     filter.country = new mongoose.Types.ObjectId(countryId);
   }
-  return Region.find(filter).sort({ name: 1 }).lean();
+  const regions = await Region.find(filter)
+    .sort({ sortOrder: 1, name: 1 })
+    .lean();
+  return regions.map((r) => serializeLeanEntity(r));
 }
 
 /**
@@ -104,9 +167,22 @@ export async function createRegion(data: CreateRegionInput) {
     throw new NotFoundError('Country');
   }
 
-  const existing = await Region.findOne({ slug: data.slug });
+  const normalizedCode = data.code?.trim().toUpperCase();
+  const conflictOr: Record<string, unknown>[] = [{ slug: data.slug }];
+  if (normalizedCode) {
+    conflictOr.push({
+      country: new mongoose.Types.ObjectId(data.countryId),
+      code: normalizedCode,
+    });
+  }
+
+  const existing = await Region.findOne({ $or: conflictOr });
   if (existing) {
-    throw new ConflictError(`A region with slug "${data.slug}" already exists`);
+    throw new ConflictError(
+      existing.slug === data.slug
+        ? `A region with slug "${data.slug}" already exists`
+        : `A region with code "${normalizedCode}" already exists for this country`,
+    );
   }
 
   try {
@@ -114,14 +190,20 @@ export async function createRegion(data: CreateRegionInput) {
       name: data.name,
       slug: data.slug,
       country: new mongoose.Types.ObjectId(data.countryId),
+      code: normalizedCode,
+      type: data.type ?? 'REGION',
       description: data.description,
+      isActive: data.isActive ?? true,
+      sortOrder: data.sortOrder ?? 0,
     });
 
     logger.info({ regionId: region._id, countryId: data.countryId }, 'Region created');
     return region.toJSON();
   } catch (error: any) {
     if (error?.code === 11000) {
-      throw new ConflictError(`A region with slug "${data.slug}" already exists`);
+      throw new ConflictError(
+        `A region with slug "${data.slug}" or code "${normalizedCode ?? ''}" already exists`,
+      );
     }
     throw error;
   }
@@ -160,17 +242,18 @@ export async function listDestinations(query: DestinationQueryInput) {
     filter.region = new mongoose.Types.ObjectId(regionId);
   }
   if (countryId) {
-    // Must join through Region — find region IDs for the country first
+    // Match destinations linked via active regions OR directly to a subdivision-free country
     if (!mongoose.Types.ObjectId.isValid(countryId)) {
       throw new ValidationError('Validation failed', [
         { field: 'countryId', message: 'Invalid country ID format' },
       ]);
     }
+    const countryObjId = new mongoose.Types.ObjectId(countryId);
     const regionIds = await Region.find({
-      country: new mongoose.Types.ObjectId(countryId),
+      country: countryObjId,
       isActive: true,
     }).distinct('_id');
-    filter.region = { $in: regionIds };
+    filter.$or = [{ region: { $in: regionIds } }, { country: countryObjId }];
   }
   if (isFeatured !== undefined) {
     filter.isFeatured = isFeatured;
@@ -180,7 +263,7 @@ export async function listDestinations(query: DestinationQueryInput) {
   const sortField = sortBy === 'sortOrder' ? 'sortOrder' : sortBy === 'name' ? 'name' : 'createdAt';
   const sortValue = sortDir === 'asc' ? 1 : -1;
 
-  const [data, total] = await Promise.all([
+  const [rawData, total] = await Promise.all([
     Destination.find(filter)
       .sort({ [sortField]: sortValue })
       .skip(skip)
@@ -190,7 +273,7 @@ export async function listDestinations(query: DestinationQueryInput) {
   ]);
 
   return {
-    data,
+    data: rawData.map((d) => serializeLeanEntity(d)),
     pagination: {
       page,
       limit,
@@ -240,10 +323,11 @@ export async function listDestinationsAdmin(query: DestinationQueryInput) {
         { field: 'countryId', message: 'Invalid country ID format' },
       ]);
     }
+    const countryObjId = new mongoose.Types.ObjectId(countryId);
     const regionIds = await Region.find({
-      country: new mongoose.Types.ObjectId(countryId),
+      country: countryObjId,
     }).distinct('_id');
-    filter.region = { $in: regionIds };
+    filter.$or = [{ region: { $in: regionIds } }, { country: countryObjId }];
   }
   if (isFeatured !== undefined) {
     filter.isFeatured = isFeatured;
@@ -253,7 +337,7 @@ export async function listDestinationsAdmin(query: DestinationQueryInput) {
   const sortField = sortBy === 'sortOrder' ? 'sortOrder' : sortBy === 'name' ? 'name' : 'createdAt';
   const sortValue = sortDir === 'asc' ? 1 : -1;
 
-  const [data, total] = await Promise.all([
+  const [rawData, total] = await Promise.all([
     Destination.find(filter)
       .sort({ [sortField]: sortValue })
       .skip(skip)
@@ -263,7 +347,7 @@ export async function listDestinationsAdmin(query: DestinationQueryInput) {
   ]);
 
   return {
-    data,
+    data: rawData.map((d) => serializeLeanEntity(d)),
     pagination: {
       page,
       limit,
@@ -283,7 +367,7 @@ export async function getDestinationBySlug(slug: string) {
   if (!destination) {
     throw new NotFoundError('Destination');
   }
-  return destination;
+  return serializeLeanEntity(destination);
 }
 
 /**
@@ -299,24 +383,72 @@ export async function getDestinationById(id: string) {
   if (!destination) {
     throw new NotFoundError('Destination');
   }
-  return destination;
+  return serializeLeanEntity(destination);
 }
 
 /**
  * Create a new destination.
  * Auto-generates slug from name if not provided.
- * Validates slug uniqueness.
+ * Supports Region-linked destinations as well as direct Country links
+ * when a Country has zero active Region subdivisions.
  */
 export async function createDestination(data: CreateDestinationInput) {
-  if (!mongoose.Types.ObjectId.isValid(data.regionId)) {
+  if (!data.countryId || !mongoose.Types.ObjectId.isValid(data.countryId)) {
     throw new ValidationError('Validation failed', [
-      { field: 'regionId', message: 'Invalid region ID format' },
+      {
+        field: 'countryId',
+        message: data.countryId ? 'Invalid country ID format' : 'Country is required',
+      },
     ]);
   }
 
-  const region = await Region.findById(data.regionId);
-  if (!region) {
-    throw new NotFoundError('Region');
+  const country = await Country.findById(data.countryId);
+  if (!country) {
+    throw new NotFoundError('Country');
+  }
+  if (country.isActive === false) {
+    throw new ValidationError('Validation failed', [
+      { field: 'countryId', message: 'Selected country is inactive' },
+    ]);
+  }
+
+  const resolvedCountryObjId = new mongoose.Types.ObjectId(data.countryId);
+  let resolvedRegionObjId: mongoose.Types.ObjectId | undefined;
+
+  if (data.regionId) {
+    if (!mongoose.Types.ObjectId.isValid(data.regionId)) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Invalid region ID format' },
+      ]);
+    }
+
+    const region = await Region.findById(data.regionId);
+    if (!region) {
+      throw new NotFoundError('Region');
+    }
+    if (region.isActive === false) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Selected region is inactive' },
+      ]);
+    }
+
+    if (!region.country || String(region.country) !== data.countryId) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Selected region does not belong to the chosen country' },
+      ]);
+    }
+
+    resolvedRegionObjId = new mongoose.Types.ObjectId(data.regionId);
+  } else {
+    const activeRegionCount = await Region.countDocuments({
+      country: resolvedCountryObjId,
+      isActive: true,
+    });
+    if (activeRegionCount > 0) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Region is required for countries with subdivisions' },
+      ]);
+    }
   }
 
   // Auto-generate slug from name if not provided
@@ -332,7 +464,8 @@ export async function createDestination(data: CreateDestinationInput) {
     const destination = await Destination.create({
       name: data.name,
       slug,
-      region: new mongoose.Types.ObjectId(data.regionId),
+      ...(resolvedRegionObjId && { region: resolvedRegionObjId }),
+      ...(resolvedCountryObjId && { country: resolvedCountryObjId }),
       description: data.description,
       shortDescription: data.shortDescription,
       coordinates: data.coordinates,
@@ -374,7 +507,29 @@ export async function updateDestination(id: string, data: UpdateDestinationInput
     throw new NotFoundError('Destination');
   }
 
-  // If region is being updated, verify it exists
+  let updatedRegionObjId: mongoose.Types.ObjectId | undefined;
+  let updatedCountryObjId: mongoose.Types.ObjectId | undefined;
+  let unsetRegion = false;
+
+  if (data.countryId !== undefined) {
+    if (!mongoose.Types.ObjectId.isValid(data.countryId)) {
+      throw new ValidationError('Validation failed', [
+        { field: 'countryId', message: 'Invalid country ID format' },
+      ]);
+    }
+    const country = await Country.findById(data.countryId);
+    if (!country) {
+      throw new NotFoundError('Country');
+    }
+    if (country.isActive === false) {
+      throw new ValidationError('Validation failed', [
+        { field: 'countryId', message: 'Selected country is inactive' },
+      ]);
+    }
+    updatedCountryObjId = new mongoose.Types.ObjectId(data.countryId);
+  }
+
+  // If region is being updated, verify it exists and stays aligned with countryId
   if (data.regionId !== undefined) {
     if (!mongoose.Types.ObjectId.isValid(data.regionId)) {
       throw new ValidationError('Validation failed', [
@@ -384,6 +539,44 @@ export async function updateDestination(id: string, data: UpdateDestinationInput
     const region = await Region.findById(data.regionId);
     if (!region) {
       throw new NotFoundError('Region');
+    }
+    if (region.isActive === false) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Selected region is inactive' },
+      ]);
+    }
+
+    const expectedCountryId =
+      data.countryId !== undefined
+        ? data.countryId
+        : destination.country
+          ? String(destination.country)
+          : undefined;
+
+    if (expectedCountryId && (!region.country || String(region.country) !== expectedCountryId)) {
+      throw new ValidationError('Validation failed', [
+        { field: 'regionId', message: 'Selected region does not belong to the chosen country' },
+      ]);
+    }
+
+    updatedRegionObjId = new mongoose.Types.ObjectId(data.regionId);
+    if (!updatedCountryObjId && region.country && mongoose.Types.ObjectId.isValid(String(region.country))) {
+      updatedCountryObjId = new mongoose.Types.ObjectId(String(region.country));
+    }
+  } else if (data.countryId !== undefined && updatedCountryObjId) {
+    const activeRegionCount = await Region.countDocuments({
+      country: updatedCountryObjId,
+      isActive: true,
+    });
+    if (activeRegionCount > 0) {
+      const currentRegion = destination.region ? await Region.findById(destination.region) : null;
+      if (!currentRegion || String(currentRegion.country) !== data.countryId) {
+        throw new ValidationError('Validation failed', [
+          { field: 'regionId', message: 'Region is required for countries with subdivisions' },
+        ]);
+      }
+    } else if (destination.region) {
+      unsetRegion = true;
     }
   }
 
@@ -403,9 +596,8 @@ export async function updateDestination(id: string, data: UpdateDestinationInput
   const updatePayload: Record<string, unknown> = {
     ...(data.name !== undefined && { name: data.name }),
     ...(newSlug !== undefined && { slug: newSlug }),
-    ...(data.regionId !== undefined && {
-      region: new mongoose.Types.ObjectId(data.regionId),
-    }),
+    ...(updatedRegionObjId !== undefined && { region: updatedRegionObjId }),
+    ...(updatedCountryObjId !== undefined && { country: updatedCountryObjId }),
     ...(data.description !== undefined && { description: data.description }),
     ...(data.shortDescription !== undefined && { shortDescription: data.shortDescription }),
     ...(data.coordinates !== undefined && { coordinates: data.coordinates }),
@@ -421,15 +613,20 @@ export async function updateDestination(id: string, data: UpdateDestinationInput
     ...(data.seoDescription !== undefined && { seoDescription: data.seoDescription }),
   };
 
+  const updateOps: Record<string, unknown> = { $set: updatePayload };
+  if (unsetRegion) {
+    updateOps.$unset = { region: 1 };
+  }
+
   try {
     const updated = await Destination.findByIdAndUpdate(
       id,
-      { $set: updatePayload },
+      updateOps,
       { new: true, runValidators: true },
     ).lean();
 
     logger.info({ destinationId: id }, 'Destination updated');
-    return updated;
+    return updated ? serializeLeanEntity(updated) : updated;
   } catch (error: any) {
     if (error?.code === 11000) {
       throw new ConflictError(`A destination with slug "${newSlug || destination.slug}" already exists`);
@@ -497,7 +694,7 @@ export async function listDestinationMedia(destinationId: string) {
     throw new NotFoundError('Destination');
   }
 
-  // Return media sorted by order
+  // Return media sorted by order (preserving thumbnailUrl for video assets)
   const media = (destination.media ?? []).map((m: any) => ({
     id: m._id.toString(),
     url: m.url,
@@ -505,6 +702,7 @@ export async function listDestinationMedia(destinationId: string) {
     alt: m.alt ?? '',
     order: m.order ?? 0,
     isPrimary: m.isPrimary ?? false,
+    ...(m.thumbnailUrl ? { thumbnailUrl: m.thumbnailUrl } : {}),
   }));
 
   return media.sort((a: any, b: any) => a.order - b.order);
@@ -866,7 +1064,7 @@ export async function deleteDestinationMedia(
  */
 export async function getSignedUploadParams(
   destinationId: string,
-  resourceType: 'image' | 'video' = 'image',
+  input: SignDestinationMediaUploadInput | 'image' | 'video' = { resourceType: 'image' },
 ) {
   if (!mongoose.Types.ObjectId.isValid(destinationId)) {
     throw new ValidationError('Validation failed', [
@@ -878,20 +1076,292 @@ export async function getSignedUploadParams(
   if (!destination) {
     throw new NotFoundError('Destination');
   }
+  if (destination.status === 'archived') {
+    throw new ValidationError('Validation failed', [
+      { field: 'destinationId', message: 'Cannot upload media to an archived destination' },
+    ]);
+  }
+
+  const resourceType: 'image' | 'video' =
+    typeof input === 'string' ? input : input.resourceType ?? 'image';
+
+  if (typeof input === 'object' && input.bytes !== undefined) {
+    const maxBytes =
+      resourceType === 'image'
+        ? DESTINATION_MEDIA_MAX_IMAGE_BYTES
+        : DESTINATION_MEDIA_MAX_VIDEO_BYTES;
+    const maxMiB =
+      resourceType === 'image'
+        ? DESTINATION_MEDIA_MAX_IMAGE_SIZE_MIB
+        : DESTINATION_MEDIA_MAX_VIDEO_SIZE_MIB;
+    if (input.bytes > maxBytes) {
+      throw new ValidationError('Validation failed', [
+        {
+          field: 'bytes',
+          message: `Selected ${resourceType} exceeds maximum allowed size of ${maxMiB} MB`,
+        },
+      ]);
+    }
+  }
 
   const provider = getMediaStorageProvider();
   if (provider.name === 'cloudinary' && provider.signUpload && provider.isConfigured()) {
     const signed = await provider.signUpload(destinationId, resourceType);
     return {
-      directUploadAvailable: true,
+      directUploadAvailable: true as const,
       ...signed,
     };
   }
 
+  // Never silently fall back to ephemeral local uploads in production/staging
+  if (env.isProduction) {
+    throw new InternalError(
+      'Direct Cloudinary upload requires valid Cloudinary credentials in production.',
+    );
+  }
+
   return {
-    directUploadAvailable: false,
+    directUploadAvailable: false as const,
     message:
       'Direct-to-cloud signed upload is only active when Cloudinary credentials are configured. Use standard server upload endpoint.',
+  };
+}
+
+function assertValidCloudinaryDeliveryUrl(
+  rawUrl: string,
+  expectedCloudName: string,
+  field: 'url' | 'thumbnailUrl' = 'url',
+): URL {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new ValidationError('Validation failed', [
+      { field, message: 'Media URL must be a valid URL' },
+    ]);
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new ValidationError('Validation failed', [
+      { field, message: 'Cloudinary delivery URL must use HTTPS' },
+    ]);
+  }
+
+  if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') {
+    throw new ValidationError('Validation failed', [
+      { field, message: 'Media URL host must be res.cloudinary.com' },
+    ]);
+  }
+
+  const firstSegment = parsed.pathname.split('/').filter(Boolean)[0];
+  if (!firstSegment || firstSegment !== expectedCloudName) {
+    throw new ValidationError('Validation failed', [
+      { field, message: 'Media URL cloud name does not match configured Cloudinary account' },
+    ]);
+  }
+
+  return parsed;
+}
+
+/**
+ * Verify a directly uploaded Cloudinary asset against Cloudinary Admin API
+ * and attach it atomically to the Destination media array.
+ */
+export async function finalizeDestinationMedia(
+  destinationId: string,
+  data: FinalizeDestinationMediaInput,
+) {
+  if (!mongoose.Types.ObjectId.isValid(destinationId)) {
+    throw new ValidationError('Validation failed', [
+      { field: 'destinationId', message: 'Invalid destination ID format' },
+    ]);
+  }
+
+  const destination = await Destination.findById(destinationId);
+  if (!destination) {
+    throw new NotFoundError('Destination');
+  }
+  if (destination.status === 'archived') {
+    throw new ValidationError('Validation failed', [
+      { field: 'destinationId', message: 'Cannot attach media to an archived destination' },
+    ]);
+  }
+
+  const provider = getMediaStorageProvider();
+  const configuredCloudName = env.cloudinary.cloudName?.trim();
+  if (
+    provider.name !== 'cloudinary' ||
+    !provider.isConfigured() ||
+    !provider.verifyUploadedAsset ||
+    !configuredCloudName
+  ) {
+    throw new InternalError(
+      'Direct Cloudinary upload finalization requires configured Cloudinary credentials.',
+    );
+  }
+
+  // Validate delivery URL host and configured account cloud name
+  assertValidCloudinaryDeliveryUrl(data.url, configuredCloudName, 'url');
+  if (data.thumbnailUrl) {
+    assertValidCloudinaryDeliveryUrl(data.thumbnailUrl, configuredCloudName, 'thumbnailUrl');
+  }
+
+  // Validate destination-scoped providerId prefix
+  const scopedPrefix = `${data.type}:aurevia/destinations/${destinationId}/`;
+  if (!data.providerId.startsWith(scopedPrefix)) {
+    throw new ValidationError('Validation failed', [
+      {
+        field: 'providerId',
+        message: 'Provider ID does not belong to the target destination folder',
+      },
+    ]);
+  }
+  const expectedPublicId = data.providerId.slice(data.type.length + 1);
+
+  // Reject duplicate finalization early
+  if (destination.media.some((m) => m.providerId === data.providerId)) {
+    throw new ConflictError('This media asset has already been finalized for this destination');
+  }
+
+  // Verify authoritative asset metadata directly from Cloudinary API (never trust client bytes/format blindly)
+  const verified = await provider.verifyUploadedAsset(expectedPublicId, data.type);
+
+  if (
+    verified.publicId !== expectedPublicId ||
+    !verified.publicId.startsWith(`aurevia/destinations/${destinationId}/`)
+  ) {
+    throw new ValidationError('Upload verification failed', [
+      { field: 'providerId', message: 'Verified Cloudinary asset public ID does not match scope' },
+    ]);
+  }
+
+  if (verified.resourceType !== data.type) {
+    throw new ValidationError('Upload verification failed', [
+      { field: 'type', message: 'Verified Cloudinary resource type does not match declared media type' },
+    ]);
+  }
+
+  const allowedFormats: readonly string[] =
+    verified.resourceType === 'video'
+      ? DESTINATION_MEDIA_VIDEO_FORMATS
+      : DESTINATION_MEDIA_IMAGE_FORMATS;
+  if (!allowedFormats.includes(verified.format)) {
+    throw new ValidationError('Upload verification failed', [
+      {
+        field: 'format',
+        message: `Verified Cloudinary format "${verified.format}" is not allowed for ${verified.resourceType}`,
+      },
+    ]);
+  }
+
+  const maxBytes =
+    verified.resourceType === 'video'
+      ? DESTINATION_MEDIA_MAX_VIDEO_BYTES
+      : DESTINATION_MEDIA_MAX_IMAGE_BYTES;
+  if (!Number.isFinite(verified.bytes) || verified.bytes <= 0 || verified.bytes > maxBytes) {
+    const maxMiB =
+      verified.resourceType === 'video'
+        ? DESTINATION_MEDIA_MAX_VIDEO_SIZE_MIB
+        : DESTINATION_MEDIA_MAX_IMAGE_SIZE_MIB;
+    throw new ValidationError('Upload verification failed', [
+      {
+        field: 'bytes',
+        message: `Verified Cloudinary ${verified.resourceType} size exceeds limit of ${maxMiB} MB`,
+      },
+    ]);
+  }
+
+  assertValidCloudinaryDeliveryUrl(verified.secureUrl, configuredCloudName, 'url');
+  if (verified.thumbnailUrl) {
+    assertValidCloudinaryDeliveryUrl(verified.thumbnailUrl, configuredCloudName, 'thumbnailUrl');
+  }
+
+  const canonicalProviderId = `${verified.resourceType}:${verified.publicId}`;
+  const nextOrder =
+    destination.media.reduce((max, m) => Math.max(max, m.order ?? 0), -1) + 1;
+  const shouldBePrimary = Boolean(data.isPrimary) || destination.media.length === 0;
+  const newMediaId = new mongoose.Types.ObjectId();
+
+  if (data.isPrimary) {
+    await Destination.updateOne(
+      { _id: destinationId },
+      { $set: { 'media.$[].isPrimary': false } },
+    );
+  }
+
+  const newSubdoc = {
+    _id: newMediaId,
+    url: verified.secureUrl,
+    providerId: canonicalProviderId,
+    type: verified.resourceType,
+    thumbnailUrl: verified.thumbnailUrl,
+    alt: data.alt ?? '',
+    order: nextOrder,
+    isPrimary: shouldBePrimary,
+  };
+
+  let updated: typeof destination | null = null;
+  try {
+    updated = await Destination.findOneAndUpdate(
+      {
+        _id: destinationId,
+        status: { $ne: 'archived' },
+        'media.providerId': { $ne: canonicalProviderId },
+      },
+      { $push: { media: newSubdoc } },
+      { new: true },
+    );
+  } catch (err) {
+    try {
+      await provider.delete(canonicalProviderId);
+    } catch (cleanupErr) {
+      logger.warn(
+        { cleanupErr, providerId: canonicalProviderId },
+        'Failed to roll back unpersisted Cloudinary asset after database error',
+      );
+    }
+    throw err;
+  }
+
+  if (!updated) {
+    const duplicateExists = await Destination.findOne({
+      _id: destinationId,
+      'media.providerId': canonicalProviderId,
+    })
+      .select('_id')
+      .lean();
+    if (duplicateExists) {
+      throw new ConflictError('This media asset has already been finalized for this destination');
+    }
+
+    try {
+      await provider.delete(canonicalProviderId);
+    } catch (cleanupErr) {
+      logger.warn(
+        { cleanupErr, providerId: canonicalProviderId },
+        'Failed to roll back orphaned Cloudinary asset when destination update returned null',
+      );
+    }
+    throw new NotFoundError('Destination');
+  }
+
+  const savedItem =
+    updated.media.find((m) => String(m._id) === newMediaId.toString()) ??
+    updated.media[updated.media.length - 1]!;
+
+  logger.info(
+    { destinationId, mediaId: savedItem._id, providerId: canonicalProviderId },
+    'Direct Cloudinary destination media verified and finalized',
+  );
+
+  return {
+    id: savedItem._id.toString(),
+    url: savedItem.url,
+    type: savedItem.type,
+    alt: savedItem.alt,
+    order: savedItem.order,
+    isPrimary: savedItem.isPrimary,
+    thumbnailUrl: savedItem.thumbnailUrl,
   };
 }
 

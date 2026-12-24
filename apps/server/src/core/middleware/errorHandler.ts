@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import multer from 'multer';
 import { AppError } from '../errors/index.js';
 import { logger } from '../logger/index.js';
 import { env } from '../../config/env.js';
@@ -18,6 +19,41 @@ export function errorHandler(
     logger.warn({ err, requestId: req.requestId, path: req.path }, err.message);
   } else {
     logger.error({ err, requestId: req.requestId, path: req.path }, 'Unhandled error');
+  }
+
+  // Handle Multer upload constraint errors cleanly (never fall through to 500)
+  if (err instanceof multer.MulterError || err.name === 'MulterError') {
+    const code = (err as { code?: string }).code;
+    if (code === 'LIMIT_FILE_SIZE') {
+      res.status(413).json({
+        success: false,
+        error: {
+          code: 'PAYLOAD_TOO_LARGE',
+          message: 'Uploaded file exceeds the maximum allowed size limit',
+          requestId: req.requestId,
+        },
+      });
+      return;
+    }
+
+    const messageByCode: Record<string, string> = {
+      LIMIT_FILE_COUNT: 'Too many files in upload batch',
+      LIMIT_UNEXPECTED_FILE: 'Unexpected file upload field name',
+      LIMIT_PART_COUNT: 'Too many multipart form parts in upload request',
+      LIMIT_FIELD_KEY: 'Upload field name exceeds maximum length',
+      LIMIT_FIELD_VALUE: 'Upload field value exceeds maximum length',
+      LIMIT_FIELD_COUNT: 'Too many form fields in upload request',
+    };
+
+    res.status(400).json({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: (code && messageByCode[code]) || 'Invalid file upload request',
+        requestId: req.requestId,
+      },
+    });
+    return;
   }
 
   // Handle Mongoose CastError (invalid ObjectId or cast target) as 400 Validation Error

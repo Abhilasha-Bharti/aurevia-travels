@@ -22,14 +22,33 @@ vi.mock('../../../shared/utils/jwt.js', () => ({
   verifyRefreshToken: vi.fn(),
 }));
 
+let mockDbRole = UserRole.ADMIN as string;
+
+vi.mock('../user.model.js', () => ({
+  User: {
+    findById: vi.fn(() => ({
+      select: vi.fn(() => ({
+        lean: vi.fn().mockImplementation(async () => ({
+          status: 'active',
+          role: mockDbRole,
+          tokenVersion: 0,
+        })),
+      })),
+    })),
+  },
+}));
+
 import app from '../../../app.js';
 import * as userService from '../user.service.js';
 import { verifyAccessToken } from '../../../shared/utils/jwt.js';
+import { User } from '../user.model.js';
 
 function authAs(role: string, userId = 'u-1') {
+  mockDbRole = role;
   (verifyAccessToken as any).mockReturnValue({
     userId,
     role,
+    portal: role === UserRole.CUSTOMER ? 'client' : 'admin',
     email: `${role}@aurevia.com`,
   });
   return 'Bearer valid.token';
@@ -43,6 +62,19 @@ describe('User Routes (/api/v1/users) — RBAC & Internal Role Guard', () => {
   it('rejects unauthenticated requests with 401', async () => {
     const res = await request(app).get('/api/v1/users');
     expect(res.status).toBe(401);
+  });
+
+  it('immediately rejects a previously issued access token once the employee is suspended or tokenVersion increments', async () => {
+    const header = authAs(UserRole.ADMIN, 'suspended-admin');
+    vi.mocked(User.findById).mockReturnValueOnce({
+      select: vi.fn().mockReturnValueOnce({
+        lean: vi.fn().mockResolvedValueOnce({ status: 'suspended', tokenVersion: 1 }),
+      }),
+    } as never);
+
+    const res = await request(app).get('/api/v1/users').set('Authorization', header);
+    expect(res.status).toBe(401);
+    expect(userService.getEmployees).not.toHaveBeenCalled();
   });
 
   it('rejects CUSTOMER role across all employee management endpoints with 403', async () => {

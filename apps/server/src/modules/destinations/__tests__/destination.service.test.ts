@@ -22,6 +22,7 @@ vi.mock('../destination.model.js', () => ({
     create: vi.fn(),
     findById: vi.fn(),
     distinct: vi.fn(),
+    countDocuments: vi.fn(),
   },
   Destination: {
     findOne: vi.fn(),
@@ -284,9 +285,15 @@ describe('Destination Service', () => {
 
   describe('createDestination', () => {
     const validRegionId = '64a1b2c3d4e5f6a7b8c9d0e1';
+    const validCountryId = '64a1b2c3d4e5f6a7b8c9d0e2';
+    const matchingRegion = { ...mockRegion, country: validCountryId };
 
     it('should auto-generate slug from name when slug not provided', async () => {
-      vi.mocked(Region.findById).mockResolvedValueOnce(mockRegion as never);
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce(matchingRegion as never);
       vi.mocked(Destination.findOne).mockResolvedValueOnce(null); // no conflict
       vi.mocked(Destination.create).mockResolvedValueOnce({
         ...mockDestination,
@@ -295,6 +302,7 @@ describe('Destination Service', () => {
 
       await createDestination({
         name: 'Nubra Valley',
+        countryId: validCountryId,
         regionId: validRegionId,
         status: 'draft',
         isFeatured: false,
@@ -308,7 +316,11 @@ describe('Destination Service', () => {
     });
 
     it('should use provided slug when given', async () => {
-      vi.mocked(Region.findById).mockResolvedValueOnce(mockRegion as never);
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce(matchingRegion as never);
       vi.mocked(Destination.findOne).mockResolvedValueOnce(null);
       vi.mocked(Destination.create).mockResolvedValueOnce({
         ...mockDestination,
@@ -318,6 +330,7 @@ describe('Destination Service', () => {
       await createDestination({
         name: 'Nubra Valley',
         slug: 'my-custom-slug',
+        countryId: validCountryId,
         regionId: validRegionId,
         status: 'draft',
         isFeatured: false,
@@ -331,12 +344,17 @@ describe('Destination Service', () => {
     });
 
     it('should throw ConflictError when slug already exists', async () => {
-      vi.mocked(Region.findById).mockResolvedValueOnce(mockRegion as never);
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce(matchingRegion as never);
       vi.mocked(Destination.findOne).mockResolvedValueOnce(mockDestination as never); // conflict
 
       await expect(
         createDestination({
           name: 'Kashmir Valley',
+          countryId: validCountryId,
           regionId: validRegionId,
           status: 'draft',
           isFeatured: false,
@@ -349,11 +367,16 @@ describe('Destination Service', () => {
     });
 
     it('should throw NotFoundError when region does not exist', async () => {
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
       vi.mocked(Region.findById).mockResolvedValueOnce(null);
 
       await expect(
         createDestination({
           name: 'Gulmarg',
+          countryId: validCountryId,
           regionId: validRegionId,
           status: 'draft',
           isFeatured: false,
@@ -366,10 +389,55 @@ describe('Destination Service', () => {
     });
 
     it('should throw ValidationError for invalid regionId format', async () => {
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+
       await expect(
         createDestination({
           name: 'Gulmarg',
+          countryId: validCountryId,
           regionId: 'invalid-id',
+          status: 'draft',
+          isFeatured: false,
+          sortOrder: 0,
+          images: [],
+          bestTimeToVisit: [],
+          tags: [],
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('should reject missing countryId and mismatched region/country combinations', async () => {
+      await expect(
+        createDestination({
+          name: 'Gulmarg',
+          regionId: validRegionId,
+          status: 'draft',
+          isFeatured: false,
+          sortOrder: 0,
+          images: [],
+          bestTimeToVisit: [],
+          tags: [],
+        } as never),
+      ).rejects.toThrow(ValidationError);
+
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce({
+        ...mockRegion,
+        country: '64a1b2c3d4e5f6a7b8c9d0ff',
+        isActive: true,
+      } as never);
+
+      await expect(
+        createDestination({
+          name: 'Gulmarg',
+          countryId: validCountryId,
+          regionId: validRegionId,
           status: 'draft',
           isFeatured: false,
           sortOrder: 0,
@@ -417,6 +485,69 @@ describe('Destination Service', () => {
 
       await expect(updateDestination(validId, { name: 'New Name' })).rejects.toThrow(NotFoundError);
     });
+
+    it('should reject mismatched countryId and regionId on updateDestination', async () => {
+      const targetCountryId = '64a1b2c3d4e5f6a7b8c9d0e2';
+      const targetRegionId = '64a1b2c3d4e5f6a7b8c9d0e1';
+      vi.mocked(Destination.findById).mockResolvedValueOnce(mockDestination as never);
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: targetCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce({
+        _id: targetRegionId,
+        country: '64a1b2c3d4e5f6a7b8c9d0ff',
+        isActive: true,
+      } as never);
+
+      await expect(
+        updateDestination(validId, {
+          countryId: targetCountryId,
+          regionId: targetRegionId,
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('should reject regionId belonging to another country when destination country differs', async () => {
+      const targetRegionId = '64a1b2c3d4e5f6a7b8c9d0e1';
+      vi.mocked(Destination.findById).mockResolvedValueOnce({
+        ...mockDestination,
+        country: '64a1b2c3d4e5f6a7b8c9d0e2',
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce({
+        _id: targetRegionId,
+        country: '64a1b2c3d4e5f6a7b8c9d0ff',
+        isActive: true,
+      } as never);
+
+      await expect(
+        updateDestination(validId, { regionId: targetRegionId }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('should allow updating to a subdivision-free country and unset region', async () => {
+      const subFreeCountryId = '64a1b2c3d4e5f6a7b8c9d0e5';
+      vi.mocked(Destination.findById).mockResolvedValueOnce(mockDestination as never);
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: subFreeCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.countDocuments).mockResolvedValueOnce(0);
+      vi.mocked(Destination.findByIdAndUpdate).mockReturnValueOnce({
+        lean: vi.fn().mockResolvedValueOnce({ ...mockDestination, country: subFreeCountryId }),
+      } as never);
+
+      const result = await updateDestination(validId, { countryId: subFreeCountryId });
+      expect(result?.name).toBe('Kashmir Valley');
+      const [, updateOpsArg, updateOptsArg] = vi.mocked(Destination.findByIdAndUpdate).mock.calls[0] as unknown as [
+        string,
+        { $set: { country: unknown }; $unset: Record<string, number> },
+        { new: boolean; runValidators: boolean },
+      ];
+      expect(String(updateOpsArg.$set.country)).toBe(subFreeCountryId);
+      expect(updateOpsArg.$unset).toEqual({ region: 1 });
+      expect(updateOptsArg).toEqual({ new: true, runValidators: true });
+    });
   });
 
   // ── archiveDestination ────────────────────────────────────
@@ -462,7 +593,13 @@ describe('Destination Service', () => {
       vi.mocked(Country.findOne).mockResolvedValueOnce({ name: 'India' } as never);
 
       await expect(
-        createCountry({ name: 'India', code: 'IN', slug: 'india' }),
+        createCountry({
+          name: 'India',
+          code: 'IN',
+          slug: 'india',
+          isActive: true,
+          sortOrder: 0,
+        }),
       ).rejects.toThrow(ConflictError);
     });
   });
@@ -489,7 +626,14 @@ describe('Destination Service', () => {
       vi.mocked(Country.findById).mockResolvedValueOnce(null);
 
       await expect(
-        createRegion({ name: 'Kashmir', slug: 'kashmir', countryId: validCountryId }),
+        createRegion({
+          name: 'Kashmir',
+          slug: 'kashmir',
+          countryId: validCountryId,
+          type: 'REGION',
+          isActive: true,
+          sortOrder: 0,
+        }),
       ).rejects.toThrow(NotFoundError);
     });
 
@@ -498,7 +642,14 @@ describe('Destination Service', () => {
       vi.mocked(Region.findOne).mockResolvedValueOnce({ name: 'Kashmir' } as never);
 
       await expect(
-        createRegion({ name: 'Kashmir', slug: 'kashmir', countryId: validCountryId }),
+        createRegion({
+          name: 'Kashmir',
+          slug: 'kashmir',
+          countryId: validCountryId,
+          type: 'REGION',
+          isActive: true,
+          sortOrder: 0,
+        }),
       ).rejects.toThrow(ConflictError);
     });
   });
@@ -512,6 +663,106 @@ describe('Destination Service', () => {
 
       await listRegions();
       expect(Region.find).toHaveBeenCalledWith({ isActive: true });
+    });
+
+    it('should normalize .lean() _id to id for active international regions', async () => {
+      const sortMock = {
+        lean: vi.fn().mockResolvedValueOnce([
+          {
+            _id: 'reg-th-10',
+            name: 'Bangkok',
+            slug: 'bangkok',
+            country: 'country-th',
+            code: 'TH-10',
+            type: 'PROVINCE',
+            isActive: true,
+          },
+        ]),
+      };
+      vi.mocked(Region.find).mockReturnValueOnce({
+        sort: vi.fn().mockReturnValue(sortMock),
+      } as never);
+
+      const regions = await listRegions('64a1b2c3d4e5f6a7b8c9d0e1');
+      expect(regions[0]?.id).toBe('reg-th-10');
+      expect(regions[0]?.type).toBe('PROVINCE');
+    });
+  });
+
+  describe('createDestination — international & inactive region guards', () => {
+    const validCountryId = '64a1b2c3d4e5f6a7b8c9d0e2';
+
+    it('should allow direct countryId when country has zero active regions', async () => {
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.countDocuments).mockResolvedValueOnce(0);
+      vi.mocked(Destination.findOne).mockResolvedValueOnce(null);
+      vi.mocked(Destination.create).mockResolvedValueOnce({
+        ...mockDestination,
+        toJSON: vi.fn().mockReturnValue({ id: 'dest-sg', name: 'Sentosa', country: validCountryId }),
+      } as never);
+
+      const result = await createDestination({
+        name: 'Sentosa',
+        countryId: validCountryId,
+        status: 'draft',
+        isFeatured: false,
+        sortOrder: 0,
+        images: [],
+        bestTimeToVisit: [],
+        tags: [],
+      });
+
+      expect(result.name).toBe('Sentosa');
+    });
+
+    it('should reject omitting regionId when country has active regions', async () => {
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.countDocuments).mockResolvedValueOnce(36);
+
+      await expect(
+        createDestination({
+          name: 'Jaipur',
+          countryId: validCountryId,
+          status: 'draft',
+          isFeatured: false,
+          sortOrder: 0,
+          images: [],
+          bestTimeToVisit: [],
+          tags: [],
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('should reject inactive regionId', async () => {
+      vi.mocked(Country.findById).mockResolvedValueOnce({
+        _id: validCountryId,
+        isActive: true,
+      } as never);
+      vi.mocked(Region.findById).mockResolvedValueOnce({
+        _id: '64a1b2c3d4e5f6a7b8c9d0e1',
+        isActive: false,
+        country: validCountryId,
+      } as never);
+
+      await expect(
+        createDestination({
+          name: 'Legacy Town',
+          countryId: validCountryId,
+          regionId: '64a1b2c3d4e5f6a7b8c9d0e1',
+          status: 'draft',
+          isFeatured: false,
+          sortOrder: 0,
+          images: [],
+          bestTimeToVisit: [],
+          tags: [],
+        }),
+      ).rejects.toThrow(ValidationError);
     });
   });
 });

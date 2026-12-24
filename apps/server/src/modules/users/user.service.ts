@@ -7,7 +7,7 @@ import type {
   UpdateEmployeeStatusInput,
   EmployeeQueryInput
 } from '@aurevia/validation';
-import { UserRole, type UserRoleType, type UserStatusType } from '@aurevia/shared-types';
+import { UserRole, UserStatus, type UserRoleType, type UserStatusType } from '@aurevia/shared-types';
 import { checkHierarchy } from '../../core/middleware/requireHierarchy.js';
 
 // ─── Helpers ───────────────────────────────────────────────
@@ -186,10 +186,41 @@ export async function updateEmployeeStatus(
 
   checkHierarchy(currentUserRole, user.role);
 
-  user.status = data.status as UserStatusType;
-  
-  
-  await user.save();
+  const nextStatus = data.status as UserStatusType;
+  const isNonActiveTarget = nextStatus !== UserStatus.ACTIVE;
+  const isStatusChanging = user.status !== nextStatus;
+
+  if (isNonActiveTarget || isStatusChanging) {
+    const updatedUser = await User.findByIdAndUpdate(
+      id,
+      {
+        $set: { status: nextStatus },
+        // Increment tokenVersion so previously issued access & refresh tokens are immediately rejected,
+        // and clear all refresh/reset token fields so reactivation can never restore old sessions.
+        $inc: { tokenVersion: 1 },
+        $unset: {
+          refreshToken: 1,
+          refreshTokenHash: 1,
+          previousRefreshTokenHash: 1,
+          refreshTokenRotatedAt: 1,
+          refreshTokenRememberMe: 1,
+          adminRefreshTokenHash: 1,
+          adminPreviousRefreshTokenHash: 1,
+          adminRefreshTokenRotatedAt: 1,
+          adminRefreshTokenRememberMe: 1,
+          resetToken: 1,
+          resetTokenExpiry: 1,
+        },
+      },
+      { new: true },
+    );
+
+    if (!updatedUser) {
+      throw new NotFoundError('Employee');
+    }
+
+    return formatEmployeeResponse(updatedUser);
+  }
 
   return formatEmployeeResponse(user);
 }

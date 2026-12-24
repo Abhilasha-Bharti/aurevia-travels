@@ -1,5 +1,9 @@
-import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { Router, type Request } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import {
+  createIpRateLimitKeyGenerator,
+  DEFAULT_IPV6_SUBNET_PREFIX,
+} from '../../core/middleware/rateLimiters.js';
 import { authenticate } from '../../core/middleware/authenticate.js';
 import { requireInternalRole } from '../../core/middleware/requireInternalRole.js';
 import { authorize } from '../../core/middleware/authorize.js';
@@ -16,13 +20,15 @@ const inquiryRateLimiter = rateLimit({
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
-  message: {
+  keyGenerator: createIpRateLimitKeyGenerator(DEFAULT_IPV6_SUBNET_PREFIX),
+  message: (req: Request) => ({
     success: false,
     error: {
       code: 'RATE_LIMIT_EXCEEDED',
       message: 'Too many inquiries submitted from this IP address. Please wait a few minutes before trying again.',
+      ...(req.requestId && { requestId: req.requestId }),
     },
-  },
+  }),
 });
 
 /**

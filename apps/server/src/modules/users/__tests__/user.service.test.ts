@@ -6,6 +6,7 @@ vi.mock('../user.model.js', () => ({
     findOne: vi.fn(),
     create: vi.fn(),
     findById: vi.fn(),
+    findByIdAndUpdate: vi.fn(),
     find: vi.fn().mockReturnThis(),
     sort: vi.fn().mockReturnThis(),
     skip: vi.fn().mockReturnThis(),
@@ -15,7 +16,7 @@ vi.mock('../user.model.js', () => ({
   },
 }));
 
-import { User } from '../user.model.js';
+import { User, type IUserDocument } from '../user.model.js';
 import { 
   createEmployee, 
   updateEmployee,
@@ -249,6 +250,117 @@ describe('User Service - RBAC & Hierarchy', () => {
       await expect(
         updateEmployeeStatus('cust-1', { status: 'inactive' }, UserRole.SUPER_ADMIN, 'sa-1'),
       ).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('updateEmployeeStatus — Session & Reset Token Revocation', () => {
+    it.each(['suspended', 'inactive'] as const)(
+      'clears all refresh/reset token fields and increments tokenVersion when status changes to %s',
+      async (targetStatus) => {
+        vi.mocked(User.findById).mockResolvedValueOnce({
+          _id: 'emp-1',
+          email: 'staff@aurevia.com',
+          role: UserRole.MANAGER,
+          status: 'active',
+        } as unknown as IUserDocument);
+
+        const updatedDoc = {
+          _id: { toString: () => 'emp-1' },
+          email: 'staff@aurevia.com',
+          firstName: 'Asha',
+          lastName: 'Rao',
+          role: UserRole.MANAGER,
+          status: targetStatus,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        vi.mocked(User.findByIdAndUpdate).mockResolvedValueOnce(
+          updatedDoc as unknown as IUserDocument,
+        );
+
+        const result = await updateEmployeeStatus(
+          'emp-1',
+          { status: targetStatus },
+          UserRole.ADMIN,
+          'admin-1',
+        );
+
+        expect(result.status).toBe(targetStatus);
+        expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
+          'emp-1',
+          {
+            $set: { status: targetStatus },
+            $inc: { tokenVersion: 1 },
+            $unset: {
+              refreshToken: 1,
+              refreshTokenHash: 1,
+              previousRefreshTokenHash: 1,
+              refreshTokenRotatedAt: 1,
+              refreshTokenRememberMe: 1,
+              adminRefreshTokenHash: 1,
+              adminPreviousRefreshTokenHash: 1,
+              adminRefreshTokenRotatedAt: 1,
+              adminRefreshTokenRememberMe: 1,
+              resetToken: 1,
+              resetTokenExpiry: 1,
+            },
+          },
+          { new: true },
+        );
+      },
+    );
+
+    it('keeps previously revoked sessions and reset tokens unset and bumps tokenVersion on reactivation', async () => {
+      vi.mocked(User.findById).mockResolvedValueOnce({
+        _id: 'emp-1',
+        email: 'staff@aurevia.com',
+        role: UserRole.MANAGER,
+        status: 'suspended',
+      } as unknown as IUserDocument);
+
+      const reactivatedDoc = {
+        _id: { toString: () => 'emp-1' },
+        email: 'staff@aurevia.com',
+        firstName: 'Asha',
+        lastName: 'Rao',
+        role: UserRole.MANAGER,
+        status: 'active',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      vi.mocked(User.findByIdAndUpdate).mockResolvedValueOnce(
+        reactivatedDoc as unknown as IUserDocument,
+      );
+
+      const result = await updateEmployeeStatus(
+        'emp-1',
+        { status: 'active' },
+        UserRole.ADMIN,
+        'admin-1',
+      );
+
+      expect(result.status).toBe('active');
+      expect(User.findByIdAndUpdate).toHaveBeenCalledWith(
+        'emp-1',
+        expect.objectContaining({
+          $set: { status: 'active' },
+          $inc: { tokenVersion: 1 },
+          $unset: expect.objectContaining({
+            refreshToken: 1,
+            refreshTokenHash: 1,
+            previousRefreshTokenHash: 1,
+            refreshTokenRotatedAt: 1,
+            refreshTokenRememberMe: 1,
+            adminRefreshTokenHash: 1,
+            adminPreviousRefreshTokenHash: 1,
+            adminRefreshTokenRotatedAt: 1,
+            adminRefreshTokenRememberMe: 1,
+            resetToken: 1,
+            resetTokenExpiry: 1,
+          }),
+        }),
+        { new: true },
+      );
     });
   });
 });

@@ -383,9 +383,26 @@ export async function signDestinationMediaUpload(
 ): Promise<void> {
   try {
     const destinationId = req.params['destinationId'] as string;
-    const resourceType = (req.body?.resourceType as 'image' | 'video') || 'image';
-    const result = await destinationService.getSignedUploadParams(destinationId, resourceType);
+    const result = await destinationService.getSignedUploadParams(destinationId, req.body);
     sendSuccess(res, result, 200, req.requestId);
+  } catch (error) {
+    next(error);
+  }
+}
+
+/**
+ * POST /api/v1/destinations/:destinationId/media/finalize
+ * Verify a direct Cloudinary upload server-side and attach its metadata atomically.
+ */
+export async function finalizeDestinationMedia(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const destinationId = req.params['destinationId'] as string;
+    const media = await destinationService.finalizeDestinationMedia(destinationId, req.body);
+    sendSuccess(res, media, 201, req.requestId);
   } catch (error) {
     next(error);
   }

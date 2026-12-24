@@ -17,6 +17,25 @@ describe('User Model Schema & Serialization', () => {
 
     expect(paths['refreshTokenRotatedAt']).toBeDefined();
     expect(paths['refreshTokenRotatedAt'].options.select).toBe(false);
+
+    expect(paths['refreshTokenRememberMe']).toBeDefined();
+    expect(paths['refreshTokenRememberMe'].options.select).toBe(false);
+
+    expect(paths['adminRefreshTokenHash']).toBeDefined();
+    expect(paths['adminRefreshTokenHash'].options.select).toBe(false);
+
+    expect(paths['adminPreviousRefreshTokenHash']).toBeDefined();
+    expect(paths['adminPreviousRefreshTokenHash'].options.select).toBe(false);
+
+    expect(paths['adminRefreshTokenRotatedAt']).toBeDefined();
+    expect(paths['adminRefreshTokenRotatedAt'].options.select).toBe(false);
+
+    expect(paths['adminRefreshTokenRememberMe']).toBeDefined();
+    expect(paths['adminRefreshTokenRememberMe'].options.select).toBe(false);
+
+    expect(paths['tokenVersion']).toBeDefined();
+    expect(paths['tokenVersion'].options.select).toBe(false);
+    expect(paths['tokenVersion'].options.default).toBe(0);
   });
 
   it('should exclude all refresh token fields and password from toJSON and toSafeObject serialization', () => {
@@ -31,6 +50,12 @@ describe('User Model Schema & Serialization', () => {
       refreshTokenHash: 'sha256-current-hash',
       previousRefreshTokenHash: 'sha256-previous-hash',
       refreshTokenRotatedAt: new Date(),
+      refreshTokenRememberMe: true,
+      adminRefreshTokenHash: 'sha256-admin-current-hash',
+      adminPreviousRefreshTokenHash: 'sha256-admin-previous-hash',
+      adminRefreshTokenRotatedAt: new Date(),
+      adminRefreshTokenRememberMe: false,
+      tokenVersion: 2,
       resetToken: 'reset-token-value',
     });
 
@@ -43,6 +68,12 @@ describe('User Model Schema & Serialization', () => {
     expect(json.refreshTokenHash).toBeUndefined();
     expect(json.previousRefreshTokenHash).toBeUndefined();
     expect(json.refreshTokenRotatedAt).toBeUndefined();
+    expect(json.refreshTokenRememberMe).toBeUndefined();
+    expect(json.adminRefreshTokenHash).toBeUndefined();
+    expect(json.adminPreviousRefreshTokenHash).toBeUndefined();
+    expect(json.adminRefreshTokenRotatedAt).toBeUndefined();
+    expect(json.adminRefreshTokenRememberMe).toBeUndefined();
+    expect(json.tokenVersion).toBeUndefined();
     expect(json.resetToken).toBeUndefined();
 
     // Verify safe object method
@@ -52,6 +83,12 @@ describe('User Model Schema & Serialization', () => {
     expect(safeObj.refreshTokenHash).toBeUndefined();
     expect(safeObj.previousRefreshTokenHash).toBeUndefined();
     expect(safeObj.refreshTokenRotatedAt).toBeUndefined();
+    expect(safeObj.refreshTokenRememberMe).toBeUndefined();
+    expect(safeObj.adminRefreshTokenHash).toBeUndefined();
+    expect(safeObj.adminPreviousRefreshTokenHash).toBeUndefined();
+    expect(safeObj.adminRefreshTokenRotatedAt).toBeUndefined();
+    expect(safeObj.adminRefreshTokenRememberMe).toBeUndefined();
+    expect(safeObj.tokenVersion).toBeUndefined();
   });
 
   it('should preserve backward compatibility for the existing refreshToken field', () => {

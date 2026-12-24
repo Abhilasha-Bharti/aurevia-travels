@@ -23,6 +23,12 @@ export interface IUserDocument extends Document {
   refreshTokenHash?: string;
   previousRefreshTokenHash?: string;
   refreshTokenRotatedAt?: Date;
+  refreshTokenRememberMe?: boolean;
+  adminRefreshTokenHash?: string;
+  adminPreviousRefreshTokenHash?: string;
+  adminRefreshTokenRotatedAt?: Date;
+  adminRefreshTokenRememberMe?: boolean;
+  tokenVersion?: number;
   resetToken?: string;
   resetTokenExpiry?: Date;
   createdAt: Date;
@@ -112,6 +118,31 @@ const userSchema = new Schema<IUserDocument>(
       type: Date,
       select: false,
     },
+    refreshTokenRememberMe: {
+      type: Boolean,
+      select: false,
+    },
+    adminRefreshTokenHash: {
+      type: String,
+      select: false,
+    },
+    adminPreviousRefreshTokenHash: {
+      type: String,
+      select: false,
+    },
+    adminRefreshTokenRotatedAt: {
+      type: Date,
+      select: false,
+    },
+    adminRefreshTokenRememberMe: {
+      type: Boolean,
+      select: false,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      select: false,
+    },
     resetToken: {
       type: String,
       select: false,
@@ -133,6 +164,12 @@ const userSchema = new Schema<IUserDocument>(
         delete ret.refreshTokenHash;
         delete ret.previousRefreshTokenHash;
         delete ret.refreshTokenRotatedAt;
+        delete ret.refreshTokenRememberMe;
+        delete ret.adminRefreshTokenHash;
+        delete ret.adminPreviousRefreshTokenHash;
+        delete ret.adminRefreshTokenRotatedAt;
+        delete ret.adminRefreshTokenRememberMe;
+        delete ret.tokenVersion;
         delete ret.resetToken;
         delete ret.resetTokenExpiry;
         return ret;

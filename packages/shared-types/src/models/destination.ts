@@ -5,6 +5,23 @@
 // Entities reference each other by ID — no nested embedding.
 // ─────────────────────────────────────────────────────────────
 
+// ─── Region Administrative Types ────────────────────────────
+
+/**
+ * International administrative division classification for Region records.
+ * Supports Indian States/UTs as well as global provinces, cantons, territories, etc.
+ */
+export const RegionType = {
+  STATE: 'STATE',
+  UNION_TERRITORY: 'UNION_TERRITORY',
+  PROVINCE: 'PROVINCE',
+  TERRITORY: 'TERRITORY',
+  REGION: 'REGION',
+  OTHER: 'OTHER',
+} as const;
+
+export type RegionTypeValue = (typeof RegionType)[keyof typeof RegionType];
+
 // ─── Destination Status ─────────────────────────────────────
 
 /**
@@ -29,8 +46,10 @@ export interface ICountry {
   id: string;
   name: string;
   code: string; // ISO 3166-1 alpha-2 (e.g. "IN", "AE")
+  alpha3Code?: string; // ISO 3166-1 alpha-3 (e.g. "IND", "ARE")
   slug: string;
   isActive: boolean;
+  sortOrder?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -42,8 +61,11 @@ export interface IRegion {
   name: string;
   slug: string;
   country: string; // ICountry.id — reference only, no nesting
+  code?: string; // ISO 3166-2 or national subdivision code (e.g. "IN-RJ", "IN-DL")
+  type?: RegionTypeValue;
   description?: string;
   isActive: boolean;
+  sortOrder?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -87,7 +109,10 @@ export interface IDestination {
   id: string;
   name: string;
   slug: string;
-  region: string; // IRegion.id — reference only, no nesting
+  /** IRegion.id — required when parent country uses subdivisions; omitted when linked directly to country */
+  region?: string;
+  /** ICountry.id — resolved from Region or stored directly for subdivision-free countries */
+  country?: string;
   description?: string;
   shortDescription?: string;
   coordinates?: {
@@ -137,5 +162,3 @@ export interface IDestinationFilters {
   sortBy?: 'name' | 'sortOrder' | 'createdAt';
   sortOrder?: 'asc' | 'desc';
 }
-
-

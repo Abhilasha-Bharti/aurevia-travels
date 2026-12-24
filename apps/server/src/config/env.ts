@@ -1,12 +1,43 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { parseMongoUri } from './mongoUri.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Resolve `apps/server/.env` deterministically for both source (`src/config/`)
+ * and compiled (`dist/src/config/`) directory layouts, loading only the first existing candidate.
+ */
+export function resolveServerDotenvPath(
+  configDir: string = __dirname,
+  existsFn: (filePath: string) => boolean = fs.existsSync,
+): string | undefined {
+  const candidates = [
+    path.resolve(configDir, '../../.env'),    // src/config -> apps/server/.env
+    path.resolve(configDir, '../../../.env'), // dist/src/config -> apps/server/.env
+  ];
+  return candidates.find((candidate) => existsFn(candidate));
+}
+
+/**
+ * Load `apps/server/.env` with dotenv's default `override: false` so explicit
+ * process environment variables always retain precedence.
+ */
+export function loadServerDotenv(
+  configDir: string = __dirname,
+  existsFn: (filePath: string) => boolean = fs.existsSync,
+): string | undefined {
+  const envPath = resolveServerDotenvPath(configDir, existsFn);
+  if (envPath) {
+    dotenv.config({ path: envPath });
+  }
+  return envPath;
+}
+
 // Load .env from apps/server/.env
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+loadServerDotenv();
 
 /**
  * Centralized environment configuration.
@@ -41,6 +72,24 @@ export const env = {
 
   // Logging
   logLevel: process.env.LOG_LEVEL || 'debug',
+
+  // Admin & Client Portals + Password Recovery
+  adminAppUrl: (process.env.ADMIN_APP_URL?.trim() || 'http://localhost:5174').replace(/\/+$/, ''),
+  hasExplicitAdminAppUrl: Boolean(process.env.ADMIN_APP_URL?.trim()),
+  clientAppUrl: (process.env.CLIENT_APP_URL?.trim() || 'http://localhost:5173').replace(/\/+$/, ''),
+  hasExplicitClientAppUrl: Boolean(process.env.CLIENT_APP_URL?.trim()),
+  passwordResetExpiresMinutes: parseInt(process.env.PASSWORD_RESET_EXPIRES_MINUTES || '60', 10),
+
+  // Email Delivery
+  email: {
+    provider: (process.env.EMAIL_PROVIDER?.trim().toLowerCase() || 'disabled') as
+      | 'disabled'
+      | 'resend',
+    apiKey: process.env.EMAIL_API_KEY?.trim() || process.env.RESEND_API_KEY?.trim() || '',
+    fromAddress: process.env.EMAIL_FROM_ADDRESS?.trim() || process.env.SMTP_FROM?.trim() || '',
+    fromName: process.env.EMAIL_FROM_NAME?.trim() || 'Aurevia Travels',
+    requestTimeoutMs: parseInt(process.env.EMAIL_TIMEOUT_MS || '10000', 10),
+  },
 
   // Cloudinary
   cloudinary: {
@@ -227,6 +276,18 @@ export interface EnvValidationInput {
   rateLimitMaxRequests?: number;
   authRateLimitWindowMs?: number;
   authRateLimitMaxRequests?: number;
+  adminAppUrl?: string;
+  adminAppUrlRaw?: string;
+  clientAppUrl?: string;
+  clientAppUrlRaw?: string;
+  passwordResetExpiresMinutes?: number;
+  email?: {
+    provider: string;
+    apiKey: string;
+    fromAddress: string;
+    fromName: string;
+    requestTimeoutMs?: number;
+  };
 }
 
 const MIN_PRODUCTION_SECRET_LENGTH = 32;
@@ -252,6 +313,42 @@ function isLocalHostname(hostname: string): boolean {
     normalized === '::1' ||
     normalized === '0.0.0.0'
   );
+}
+
+function validateAppOriginUrl(
+  varName: string,
+  appUrl: string | undefined,
+  enforceProductionHttps: boolean,
+): void {
+  if (appUrl === undefined || appUrl === '') {
+    return;
+  }
+
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(appUrl);
+  } catch {
+    throw new Error(`Invalid ${varName}: must be a valid HTTP or HTTPS URL.`);
+  }
+
+  if (
+    (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') ||
+    parsedUrl.username ||
+    parsedUrl.password
+  ) {
+    throw new Error(`Invalid ${varName}: must be a valid URL without embedded credentials.`);
+  }
+
+  if (enforceProductionHttps) {
+    if (parsedUrl.protocol !== 'https:') {
+      throw new Error(`Invalid production ${varName}: HTTPS is required in production.`);
+    }
+    if (isLocalHostname(parsedUrl.hostname)) {
+      throw new Error(
+        `Invalid production ${varName}: localhost or loopback hosts are not allowed in production.`,
+      );
+    }
+  }
 }
 
 function validatePositiveRateLimitInt(name: string, value: number | undefined): void {
@@ -282,9 +379,63 @@ export function validateEnvConfig(config: EnvValidationInput): void {
   validatePositiveRateLimitInt('AUTH_RATE_LIMIT_WINDOW_MS', config.authRateLimitWindowMs);
   validatePositiveRateLimitInt('AUTH_RATE_LIMIT_MAX_REQUESTS', config.authRateLimitMaxRequests);
 
+  if (config.passwordResetExpiresMinutes !== undefined) {
+    if (
+      !Number.isInteger(config.passwordResetExpiresMinutes) ||
+      config.passwordResetExpiresMinutes < 5 ||
+      config.passwordResetExpiresMinutes > 1440
+    ) {
+      throw new Error(
+        'Invalid PASSWORD_RESET_EXPIRES_MINUTES: must be an integer between 5 and 1440.',
+      );
+    }
+  }
+
+  if (config.email) {
+    const allowedProviders = ['disabled', 'resend'];
+    if (!allowedProviders.includes(config.email.provider)) {
+      throw new Error(
+        `Invalid EMAIL_PROVIDER: "${config.email.provider}". Must be one of: ${allowedProviders.join(', ')}.`,
+      );
+    }
+
+    validatePositiveRateLimitInt('EMAIL_TIMEOUT_MS', config.email.requestTimeoutMs);
+  }
+
+  validateAppOriginUrl(
+    'ADMIN_APP_URL',
+    config.adminAppUrl,
+    config.isProduction &&
+      (Boolean(config.adminAppUrlRaw?.trim()) ||
+        (config.email !== undefined && config.email.provider !== 'disabled')),
+  );
+  validateAppOriginUrl(
+    'CLIENT_APP_URL',
+    config.clientAppUrl,
+    config.isProduction && Boolean(config.clientAppUrlRaw?.trim()),
+  );
+
   // Only enforce secret/database/origin checks outside test mode
   if (config.isTest) {
     return;
+  }
+
+  if (config.email && config.email.provider !== 'disabled') {
+    if (!config.email.apiKey || isPlaceholderSecret(config.email.apiKey)) {
+      throw new Error(
+        'Email provider is enabled but EMAIL_API_KEY (or RESEND_API_KEY) is missing or placeholder.',
+      );
+    }
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (
+      !config.email.fromAddress ||
+      isPlaceholderSecret(config.email.fromAddress) ||
+      !emailPattern.test(config.email.fromAddress)
+    ) {
+      throw new Error(
+        'Email provider is enabled but EMAIL_FROM_ADDRESS is missing or invalid.',
+      );
+    }
   }
 
   const required: Array<{ key: string; value: string }> = [
@@ -437,5 +588,11 @@ export function validateEnv(): void {
     rateLimitMaxRequests: env.rateLimitMaxRequests,
     authRateLimitWindowMs: env.authRateLimitWindowMs,
     authRateLimitMaxRequests: env.authRateLimitMaxRequests,
+    adminAppUrl: env.adminAppUrl,
+    adminAppUrlRaw: process.env.ADMIN_APP_URL,
+    clientAppUrl: env.clientAppUrl,
+    clientAppUrlRaw: process.env.CLIENT_APP_URL,
+    passwordResetExpiresMinutes: env.passwordResetExpiresMinutes,
+    email: env.email,
   });
 }

@@ -1,13 +1,15 @@
 import mongoose, { Schema, type Document } from 'mongoose';
-import type { DestinationStatusValue } from '@aurevia/shared-types';
+import type { DestinationStatusValue, RegionTypeValue } from '@aurevia/shared-types';
 
 // ─── Country ───────────────────────────────────────────────
 
 export interface ICountryDocument extends Document {
   name: string;
   code: string;
+  alpha3Code?: string;
   slug: string;
   isActive: boolean;
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -16,8 +18,10 @@ const countrySchema = new Schema<ICountryDocument>(
   {
     name: { type: String, required: true, trim: true },
     code: { type: String, required: true, uppercase: true, unique: true, maxlength: 3 },
+    alpha3Code: { type: String, uppercase: true, trim: true, maxlength: 3 },
     slug: { type: String, required: true, unique: true, lowercase: true },
     isActive: { type: Boolean, default: true },
+    sortOrder: { type: Number, default: 0 },
   },
   {
     timestamps: true,
@@ -33,8 +37,8 @@ const countrySchema = new Schema<ICountryDocument>(
 );
 
 // Note: unique: true on field definition already creates an index.
-// Explicit index below is for any additional options or future reference.
-countrySchema.index({ isActive: 1 });
+// Explicit index supports sorted active country catalog lookups.
+countrySchema.index({ isActive: 1, sortOrder: 1, name: 1 });
 
 export const Country = mongoose.model<ICountryDocument>('Country', countrySchema);
 
@@ -44,8 +48,11 @@ export interface IRegionDocument extends Document {
   name: string;
   slug: string;
   country: mongoose.Types.ObjectId;
+  code?: string;
+  type: RegionTypeValue;
   description?: string;
   isActive: boolean;
+  sortOrder: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,8 +62,15 @@ const regionSchema = new Schema<IRegionDocument>(
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true },
     country: { type: Schema.Types.ObjectId, ref: 'Country', required: true },
+    code: { type: String, uppercase: true, trim: true, maxlength: 20 },
+    type: {
+      type: String,
+      enum: ['STATE', 'UNION_TERRITORY', 'PROVINCE', 'TERRITORY', 'REGION', 'OTHER'],
+      default: 'REGION',
+    },
     description: { type: String, trim: true },
     isActive: { type: Boolean, default: true },
+    sortOrder: { type: Number, default: 0 },
   },
   {
     timestamps: true,
@@ -71,7 +85,11 @@ const regionSchema = new Schema<IRegionDocument>(
   },
 );
 
-regionSchema.index({ country: 1, isActive: 1 });
+regionSchema.index({ country: 1, isActive: 1, sortOrder: 1, name: 1 });
+regionSchema.index(
+  { country: 1, code: 1 },
+  { unique: true, partialFilterExpression: { code: { $type: 'string' } } },
+);
 
 export const Region = mongoose.model<IRegionDocument>('Region', regionSchema);
 
@@ -126,7 +144,8 @@ const mediaSubdocumentSchema = new Schema(
 export interface IDestinationDocument extends Document {
   name: string;
   slug: string;
-  region: mongoose.Types.ObjectId;
+  region?: mongoose.Types.ObjectId;
+  country?: mongoose.Types.ObjectId;
   description?: string;
   shortDescription?: string;
   coordinates?: { latitude: number; longitude: number };
@@ -149,7 +168,8 @@ const destinationSchema = new Schema<IDestinationDocument>(
   {
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true },
-    region: { type: Schema.Types.ObjectId, ref: 'Region', required: true },
+    region: { type: Schema.Types.ObjectId, ref: 'Region', required: false },
+    country: { type: Schema.Types.ObjectId, ref: 'Country', required: false },
     description: { type: String, trim: true },
     shortDescription: { type: String, trim: true, maxlength: 300 },
     coordinates: {
@@ -191,6 +211,8 @@ const destinationSchema = new Schema<IDestinationDocument>(
 destinationSchema.index({ status: 1, isFeatured: 1, sortOrder: 1 });
 // Region-scoped listing
 destinationSchema.index({ region: 1, status: 1 });
+// Country-scoped listing (supports both subdivided and direct-country destinations)
+destinationSchema.index({ country: 1, status: 1 });
 // Text search across name, description, and tags
 destinationSchema.index(
   { name: 'text', description: 'text', tags: 'text' },
@@ -201,4 +223,3 @@ export const Destination = mongoose.model<IDestinationDocument>(
   'Destination',
   destinationSchema,
 );
-

@@ -3,7 +3,10 @@ import { validate } from '../../core/middleware/validate.js';
 import { authenticate } from '../../core/middleware/authenticate.js';
 import { requireInternalRole } from '../../core/middleware/requireInternalRole.js';
 import { authorize } from '../../core/middleware/authorize.js';
-import { uploadMedia, validateUploadedFiles } from '../../core/middleware/upload.js';
+import {
+  uploadMedia,
+  validateDestinationUploadedFiles,
+} from '../../core/middleware/upload.js';
 import { Permission } from '@aurevia/shared-types';
 import {
   createDestinationSchema,
@@ -12,6 +15,8 @@ import {
   createCountrySchema,
   createRegionSchema,
   addDestinationMediaSchema,
+  signDestinationMediaUploadSchema,
+  finalizeDestinationMediaSchema,
   updateDestinationMediaSchema,
   reorderDestinationMediaSchema,
 } from '@aurevia/validation';
@@ -177,7 +182,7 @@ router.post(
   requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   uploadMedia.single('file'),
-  validateUploadedFiles,
+  validateDestinationUploadedFiles,
   destinationController.uploadDestinationMedia,
 );
 
@@ -192,7 +197,7 @@ router.post(
   requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
   uploadMedia.array('files', 10),
-  validateUploadedFiles,
+  validateDestinationUploadedFiles,
   destinationController.uploadMultipleDestinationMedia,
 );
 
@@ -206,7 +211,22 @@ router.post(
   authenticate,
   requireInternalRole,
   authorize(Permission.DESTINATIONS_CREATE),
+  validate(signDestinationMediaUploadSchema),
   destinationController.signDestinationMediaUpload,
+);
+
+/**
+ * @route   POST /api/v1/destinations/:destinationId/media/finalize
+ * @desc    Verify a directly uploaded Cloudinary asset server-side and attach it to destination media
+ * @access  Admin — destinations:create
+ */
+router.post(
+  '/:destinationId/media/finalize',
+  authenticate,
+  requireInternalRole,
+  authorize(Permission.DESTINATIONS_CREATE),
+  validate(finalizeDestinationMediaSchema),
+  destinationController.finalizeDestinationMedia,
 );
 
 /**

@@ -1,7 +1,18 @@
 import { v2 as cloudinary } from 'cloudinary';
+import {
+  DESTINATION_MEDIA_IMAGE_FORMATS,
+  DESTINATION_MEDIA_MAX_IMAGE_BYTES,
+  DESTINATION_MEDIA_MAX_VIDEO_BYTES,
+  DESTINATION_MEDIA_VIDEO_FORMATS,
+} from '@aurevia/validation';
 import { env } from '../../../config/env.js';
-import type { MediaStorageProvider, UploadMediaInput, UploadedMedia } from '../media-storage.js';
-import { InternalError } from '../../errors/index.js';
+import type {
+  MediaStorageProvider,
+  UploadMediaInput,
+  UploadedMedia,
+  VerifiedCloudAsset,
+} from '../media-storage.js';
+import { InternalError, ValidationError } from '../../errors/index.js';
 import { logger } from '../../logger/index.js';
 import crypto from 'crypto';
 import path from 'path';
@@ -143,10 +154,19 @@ export class CloudinaryProvider implements MediaStorageProvider {
 
     const timestamp = Math.floor(Date.now() / 1000);
     const folder = `aurevia/destinations/${destinationId}`;
-    const suffix = crypto.randomBytes(4).toString('hex');
+    const suffix = crypto.randomBytes(8).toString('hex');
     const publicId = `direct-${suffix}`;
+    const allowedFormats =
+      resourceType === 'video'
+        ? DESTINATION_MEDIA_VIDEO_FORMATS.join(',')
+        : DESTINATION_MEDIA_IMAGE_FORMATS.join(',');
+    const maxBytes =
+      resourceType === 'video'
+        ? DESTINATION_MEDIA_MAX_VIDEO_BYTES
+        : DESTINATION_MEDIA_MAX_IMAGE_BYTES;
 
-    const paramsToSign: Record<string, any> = {
+    const paramsToSign: Record<string, string | number> = {
+      allowed_formats: allowedFormats,
       folder,
       public_id: publicId,
       timestamp,
@@ -156,6 +176,7 @@ export class CloudinaryProvider implements MediaStorageProvider {
 
     return {
       provider: 'cloudinary' as const,
+      cloudName: env.cloudinary.cloudName,
       uploadUrl: `https://api.cloudinary.com/v1_1/${env.cloudinary.cloudName}/${resourceType}/upload`,
       signature,
       timestamp,
@@ -163,7 +184,81 @@ export class CloudinaryProvider implements MediaStorageProvider {
       folder,
       publicId,
       resourceType,
+      allowedFormats,
+      maxBytes,
     };
+  }
+
+  async verifyUploadedAsset(
+    publicId: string,
+    resourceType: 'image' | 'video',
+  ): Promise<VerifiedCloudAsset> {
+    if (!this.isConfigured()) {
+      throw new InternalError('Cloudinary is not configured to verify uploaded assets');
+    }
+
+    this.configure();
+
+    try {
+      const resource = (await cloudinary.api.resource(publicId, {
+        resource_type: resourceType,
+      })) as {
+        public_id?: string;
+        resource_type?: string;
+        format?: string;
+        bytes?: number;
+        secure_url?: string;
+      };
+
+      if (
+        !resource ||
+        typeof resource.public_id !== 'string' ||
+        typeof resource.secure_url !== 'string' ||
+        typeof resource.format !== 'string' ||
+        typeof resource.bytes !== 'number'
+      ) {
+        throw new ValidationError('Upload verification failed', [
+          { field: 'providerId', message: 'Cloudinary returned incomplete asset metadata' },
+        ]);
+      }
+
+      const verifiedType: 'image' | 'video' =
+        resource.resource_type === 'video' ? 'video' : 'image';
+
+      const thumbnailUrl =
+        verifiedType === 'video'
+          ? cloudinary.url(resource.public_id, {
+              resource_type: 'video',
+              format: 'jpg',
+              secure: true,
+            })
+          : undefined;
+
+      return {
+        publicId: resource.public_id,
+        resourceType: verifiedType,
+        format: resource.format.toLowerCase(),
+        bytes: resource.bytes,
+        secureUrl: resource.secure_url,
+        thumbnailUrl,
+      };
+    } catch (error) {
+      if (error instanceof ValidationError) {
+        throw error;
+      }
+
+      const statusCode = (error as { http_code?: number; error?: { http_code?: number } })?.http_code ??
+        (error as { error?: { http_code?: number } })?.error?.http_code;
+
+      if (statusCode === 404) {
+        throw new ValidationError('Upload verification failed', [
+          { field: 'providerId', message: 'Uploaded media asset was not found in Cloudinary' },
+        ]);
+      }
+
+      logger.error({ error, publicId, resourceType }, 'Cloudinary asset verification failed');
+      throw new InternalError('Failed to verify uploaded asset with Cloudinary');
+    }
   }
 }
 

@@ -169,4 +169,48 @@ describe('Auth CSRF & Origin Protection Integration Tests', () => {
       expect(allowHeaders.toLowerCase()).toContain('x-requested-with');
     });
   });
+
+  describe.each([
+    '/api/v1/auth/admin/refresh',
+    '/api/v1/auth/client/refresh',
+    '/api/v1/auth/admin/logout',
+    '/api/v1/auth/client/logout',
+  ])('Portal-scoped anti-CSRF protection on %s', (endpoint) => {
+    it('rejects missing Origin with 403 FORBIDDEN', async () => {
+      const res = await request(app)
+        .post(endpoint)
+        .set('X-Requested-With', 'XMLHttpRequest');
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('rejects untrusted Origin with 403 FORBIDDEN', async () => {
+      const res = await request(app)
+        .post(endpoint)
+        .set('Origin', untrustedOrigin)
+        .set('X-Requested-With', 'XMLHttpRequest');
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('rejects missing X-Requested-With header with 403 FORBIDDEN', async () => {
+      const res = await request(app)
+        .post(endpoint)
+        .set('Origin', trustedOrigin);
+
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('FORBIDDEN');
+    });
+
+    it('passes anti-CSRF validation when Origin and X-Requested-With are valid', async () => {
+      const res = await request(app)
+        .post(endpoint)
+        .set('Origin', trustedOrigin)
+        .set('X-Requested-With', 'XMLHttpRequest');
+
+      expect(res.status).not.toBe(403);
+    });
+  });
 });

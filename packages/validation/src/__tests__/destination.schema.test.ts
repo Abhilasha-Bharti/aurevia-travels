@@ -48,6 +48,7 @@ describe('Destination Validation Schemas', () => {
   describe('createDestinationSchema', () => {
     const validInput = {
       name: 'Kashmir Valley',
+      countryId: '64a1b2c3d4e5f6a7b8c9d0e2',
       regionId: '64a1b2c3d4e5f6a7b8c9d0e1',
     };
 
@@ -136,13 +137,33 @@ describe('Destination Validation Schemas', () => {
 
     it('should reject missing name', () => {
       expect(() =>
-        createDestinationSchema.parse({ regionId: '64a1b2c3d4e5f6a7b8c9d0e1' }),
+        createDestinationSchema.parse({
+          countryId: '64a1b2c3d4e5f6a7b8c9d0e2',
+          regionId: '64a1b2c3d4e5f6a7b8c9d0e1',
+        }),
       ).toThrow();
     });
 
-    it('should reject missing regionId', () => {
+    it('should reject missing or empty countryId', () => {
       expect(() =>
-        createDestinationSchema.parse({ name: 'Kashmir Valley' }),
+        createDestinationSchema.parse({
+          name: 'Kashmir Valley',
+          regionId: '64a1b2c3d4e5f6a7b8c9d0e1',
+        }),
+      ).toThrow();
+
+      expect(() =>
+        createDestinationSchema.parse({
+          name: 'Kashmir Valley',
+          countryId: '',
+        }),
+      ).toThrow();
+
+      expect(() =>
+        createDestinationSchema.parse({
+          name: 'Kashmir Valley',
+          countryId: '   ',
+        }),
       ).toThrow();
     });
   });
@@ -162,6 +183,11 @@ describe('Destination Validation Schemas', () => {
 
     it('should still reject invalid slug format', () => {
       expect(() => updateDestinationSchema.parse({ slug: 'Invalid Slug' })).toThrow();
+    });
+
+    it('should reject empty countryId on partial updates', () => {
+      expect(() => updateDestinationSchema.parse({ countryId: '' })).toThrow();
+      expect(() => updateDestinationSchema.parse({ countryId: '   ' })).toThrow();
     });
   });
 
@@ -251,6 +277,44 @@ describe('Destination Validation Schemas', () => {
           countryId: '64a1b2c3d4e5f6a7b8c9d0e1',
         }),
       ).toThrow();
+    });
+
+    it('should accept administrative type, code, and sortOrder on region', () => {
+      const result = createRegionSchema.parse({
+        name: 'Rajasthan',
+        slug: 'rajasthan',
+        countryId: '64a1b2c3d4e5f6a7b8c9d0e1',
+        code: 'in-rj',
+        type: 'STATE',
+        sortOrder: 21,
+      });
+      expect(result.code).toBe('IN-RJ');
+      expect(result.type).toBe('STATE');
+      expect(result.sortOrder).toBe(21);
+    });
+  });
+
+  describe('international country support on createCountrySchema & createDestinationSchema', () => {
+    it('should accept alpha3Code and sortOrder on country', () => {
+      const result = createCountrySchema.parse({
+        name: 'Thailand',
+        code: 'th',
+        alpha3Code: 'tha',
+        slug: 'thailand',
+        sortOrder: 2,
+      });
+      expect(result.code).toBe('TH');
+      expect(result.alpha3Code).toBe('THA');
+      expect(result.sortOrder).toBe(2);
+    });
+
+    it('should accept countryId without regionId for subdivision-free countries', () => {
+      const result = createDestinationSchema.parse({
+        name: 'Marina Bay',
+        countryId: '64a1b2c3d4e5f6a7b8c9d0e1',
+      });
+      expect(result.countryId).toBe('64a1b2c3d4e5f6a7b8c9d0e1');
+      expect(result.regionId).toBeUndefined();
     });
   });
 });

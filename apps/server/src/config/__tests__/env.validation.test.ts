@@ -1,6 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { describe, it, expect, afterEach } from 'vitest';
 import { extractDatabaseName, validateDatabaseName } from '../database.js';
-import { validateEnvConfig, type EnvValidationInput } from '../env.js';
+import {
+  loadServerDotenv,
+  resolveServerDotenvPath,
+  validateEnvConfig,
+  type EnvValidationInput,
+} from '../env.js';
 
 function validProdEnv(overrides: Partial<EnvValidationInput> = {}): EnvValidationInput {
   return {
@@ -241,6 +249,191 @@ describe('Database & Production Environment Validation', () => {
       expect(() =>
         validateEnvConfig(validProdEnv({ rateLimitWindowMs: 0 })),
       ).toThrow(/RATE_LIMIT_WINDOW_MS/);
+    });
+  });
+
+  describe('resolveServerDotenvPath & loadServerDotenv (Source vs Compiled Layout)', () => {
+    const tempDirs: string[] = [];
+
+    afterEach(() => {
+      for (const dir of tempDirs.splice(0)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+      delete process.env.AUREVIA_DOTENV_TEST_ONLY;
+      delete process.env.AUREVIA_DOTENV_OVERRIDE_TEST;
+    });
+
+    it('resolves ../../.env first under source layout (src/config)', () => {
+      const serverRoot = path.resolve('/tmp/fake-aurevia/apps/server');
+      const srcConfigDir = path.join(serverRoot, 'src', 'config');
+      const expectedEnv = path.join(serverRoot, '.env');
+
+      const resolved = resolveServerDotenvPath(srcConfigDir, (p) => p === expectedEnv);
+      expect(resolved).toBe(expectedEnv);
+    });
+
+    it('falls back deterministically to ../../../.env under compiled layout (dist/src/config)', () => {
+      const serverRoot = path.resolve('/tmp/fake-aurevia/apps/server');
+      const distConfigDir = path.join(serverRoot, 'dist', 'src', 'config');
+      const expectedEnv = path.join(serverRoot, '.env');
+
+      const resolved = resolveServerDotenvPath(distConfigDir, (p) => p === expectedEnv);
+      expect(resolved).toBe(expectedEnv);
+    });
+
+    it('returns undefined when neither candidate exists and never searches unrelated parent directories', () => {
+      const repoRoot = path.resolve('/tmp/fake-aurevia');
+      const serverRoot = path.join(repoRoot, 'apps', 'server');
+      const distConfigDir = path.join(serverRoot, 'dist', 'src', 'config');
+      const unrelatedRootEnv = path.join(repoRoot, '.env');
+
+      const resolved = resolveServerDotenvPath(distConfigDir, (p) => p === unrelatedRootEnv);
+      expect(resolved).toBeUndefined();
+    });
+
+    it('accepts valid email provider and HTTPS ADMIN_APP_URL in production', () => {
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            adminAppUrl: 'https://aurevia-admin-staging.onrender.com',
+            adminAppUrlRaw: 'https://aurevia-admin-staging.onrender.com',
+            passwordResetExpiresMinutes: 60,
+            email: {
+              provider: 'resend',
+              apiKey: 're_real_key_value_not_placeholder',
+              fromAddress: 'no-reply@aureviatravels.com',
+              fromName: 'Aurevia Travels',
+              requestTimeoutMs: 10000,
+            },
+          }),
+        ),
+      ).not.toThrow();
+    });
+
+    it('rejects unsupported EMAIL_PROVIDER, invalid ADMIN_APP_URL, and out-of-range reset expiry', () => {
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            email: {
+              provider: 'unknown',
+              apiKey: 'key',
+              fromAddress: 'a@b.com',
+              fromName: 'Aurevia',
+            },
+          }),
+        ),
+      ).toThrow(/EMAIL_PROVIDER/);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            passwordResetExpiresMinutes: 2,
+          }),
+        ),
+      ).toThrow(/PASSWORD_RESET_EXPIRES_MINUTES/);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            adminAppUrl: 'http://aurevia-admin-staging.onrender.com',
+            adminAppUrlRaw: 'http://aurevia-admin-staging.onrender.com',
+          }),
+        ),
+      ).toThrow(/ADMIN_APP_URL.*HTTPS/i);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            adminAppUrl: 'https://localhost:5174',
+            adminAppUrlRaw: 'https://localhost:5174',
+          }),
+        ),
+      ).toThrow(/ADMIN_APP_URL.*localhost/i);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            clientAppUrl: 'not-a-valid-url',
+            clientAppUrlRaw: 'not-a-valid-url',
+          }),
+        ),
+      ).toThrow(/CLIENT_APP_URL/);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            clientAppUrl: 'http://aureviatravels.onrender.com',
+            clientAppUrlRaw: 'http://aureviatravels.onrender.com',
+          }),
+        ),
+      ).toThrow(/CLIENT_APP_URL.*HTTPS/i);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            clientAppUrl: 'https://localhost:5173',
+            clientAppUrlRaw: 'https://localhost:5173',
+          }),
+        ),
+      ).toThrow(/CLIENT_APP_URL.*localhost/i);
+
+      expect(() =>
+        validateEnvConfig(
+          validProdEnv({
+            clientAppUrl: 'https://aureviatravels.onrender.com',
+            clientAppUrlRaw: 'https://aureviatravels.onrender.com',
+          }),
+        ),
+      ).not.toThrow();
+    });
+
+    it('requires non-placeholder EMAIL_API_KEY and valid EMAIL_FROM_ADDRESS when email provider is enabled outside tests', () => {
+      expect(() =>
+        validateEnvConfig(
+          validDevEnv({
+            email: {
+              provider: 'resend',
+              apiKey: 'placeholder-key',
+              fromAddress: 'no-reply@aureviatravels.com',
+              fromName: 'Aurevia',
+            },
+          }),
+        ),
+      ).toThrow(/EMAIL_API_KEY/);
+
+      expect(() =>
+        validateEnvConfig(
+          validDevEnv({
+            email: {
+              provider: 'resend',
+              apiKey: 're_valid_api_key_value',
+              fromAddress: 'not-an-email',
+              fromName: 'Aurevia',
+            },
+          }),
+        ),
+      ).toThrow(/EMAIL_FROM_ADDRESS/);
+    });
+
+    it('loads .env from compiled dist/src/config fallback while preserving explicit process.env precedence', () => {
+      const tempServerRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aurevia-dotenv-'));
+      tempDirs.push(tempServerRoot);
+
+      const distConfigDir = path.join(tempServerRoot, 'dist', 'src', 'config');
+      fs.mkdirSync(distConfigDir, { recursive: true });
+      const fixtureEnvPath = path.join(tempServerRoot, '.env');
+      fs.writeFileSync(
+        fixtureEnvPath,
+        'AUREVIA_DOTENV_TEST_ONLY=loaded-from-fixture\nAUREVIA_DOTENV_OVERRIDE_TEST=from-file\n',
+        'utf8',
+      );
+
+      process.env.AUREVIA_DOTENV_OVERRIDE_TEST = 'from-process-env';
+      const loadedPath = loadServerDotenv(distConfigDir);
+
+      expect(loadedPath).toBe(fixtureEnvPath);
+      expect(process.env.AUREVIA_DOTENV_TEST_ONLY).toBe('loaded-from-fixture');
+      expect(process.env.AUREVIA_DOTENV_OVERRIDE_TEST).toBe('from-process-env');
     });
   });
 });

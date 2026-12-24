@@ -1,4 +1,5 @@
 import type { UserRoleType } from '@aurevia/shared-types';
+import type { AuthPortal } from '@aurevia/validation';
 
 /**
  * Extend Express Request with Aurevia-specific properties.
@@ -14,6 +15,7 @@ declare global {
         id: string;
         email: string;
         role: UserRoleType;
+        portal?: AuthPortal;
       };
     }
   }

@@ -25,6 +25,7 @@ describe('requireInternalRole Middleware', () => {
         id: 'customer-1',
         email: 'customer@example.com',
         role: UserRole.CUSTOMER,
+        portal: 'client',
       },
     } as unknown as Request;
     const next = vi.fn();
@@ -38,12 +39,33 @@ describe('requireInternalRole Middleware', () => {
     expect(err.message).toMatch(/restricted to authorized staff/i);
   });
 
-  it.each(INTERNAL_ROLES)('allows internal role %s', (role) => {
+  it('rejects internal roles with missing or non-admin portal claim with AuthorizationError', () => {
+    for (const portal of [undefined, 'client'] as const) {
+      const req = {
+        user: {
+          id: 'admin-1',
+          email: 'admin@aurevia.com',
+          role: UserRole.ADMIN,
+          portal,
+        },
+      } as unknown as Request;
+      const next = vi.fn();
+
+      requireInternalRole(req, mockRes, next);
+
+      const err = next.mock.calls[0][0];
+      expect(err).toBeInstanceOf(AuthorizationError);
+      expect(err.statusCode).toBe(403);
+    }
+  });
+
+  it.each(INTERNAL_ROLES)('allows internal role %s with admin portal claim', (role) => {
     const req = {
       user: {
         id: 'staff-1',
         email: `${role}@aurevia.com`,
         role,
+        portal: 'admin',
       },
     } as unknown as Request;
     const next = vi.fn();

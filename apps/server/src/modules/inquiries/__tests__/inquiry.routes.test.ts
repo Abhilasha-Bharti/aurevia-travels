@@ -28,6 +28,23 @@ vi.mock('../../../shared/utils/jwt.js', () => ({
   verifyRefreshToken: vi.fn(),
 }));
 
+let mockDbRole: string = UserRole.SALES_EXECUTIVE;
+
+// ── Mock User lookup used by authenticate revocation checks ──
+vi.mock('../../users/user.model.js', () => ({
+  User: {
+    findById: vi.fn(() => ({
+      select: vi.fn(() => ({
+        lean: vi.fn().mockImplementation(async () => ({
+          status: 'active',
+          role: mockDbRole,
+          tokenVersion: 0,
+        })),
+      })),
+    })),
+  },
+}));
+
 import app from '../../../app.js';
 import * as inquiryService from '../inquiry.service.js';
 import { verifyAccessToken } from '../../../shared/utils/jwt.js';
@@ -57,45 +74,55 @@ const mockPaginatedInquiries = {
 };
 
 function salesAuthHeader() {
+  mockDbRole = UserRole.SALES_EXECUTIVE;
   (verifyAccessToken as any).mockReturnValue({
     userId: 'sales-user-1',
     role: UserRole.SALES_EXECUTIVE,
+    portal: 'admin',
     email: 'sales@aurevia.com',
   });
   return 'Bearer valid.sales.token';
 }
 
 function adminAuthHeader() {
+  mockDbRole = UserRole.ADMIN;
   (verifyAccessToken as any).mockReturnValue({
     userId: 'admin-user-1',
     role: UserRole.ADMIN,
+    portal: 'admin',
     email: 'admin@aurevia.com',
   });
   return 'Bearer valid.admin.token';
 }
 
 function managerAuthHeader() {
+  mockDbRole = UserRole.MANAGER;
   (verifyAccessToken as any).mockReturnValue({
     userId: 'manager-user-1',
     role: UserRole.MANAGER,
+    portal: 'admin',
     email: 'manager@aurevia.com',
   });
   return 'Bearer valid.manager.token';
 }
 
 function unauthorizedViewerAuthHeader() {
+  mockDbRole = UserRole.VIEWER;
   (verifyAccessToken as any).mockReturnValue({
     userId: 'viewer-user-1',
     role: UserRole.VIEWER,
+    portal: 'admin',
     email: 'viewer@aurevia.com',
   });
   return 'Bearer valid.viewer.token';
 }
 
 function customerAuthHeader() {
+  mockDbRole = UserRole.CUSTOMER;
   (verifyAccessToken as any).mockReturnValue({
     userId: 'customer-user-1',
     role: UserRole.CUSTOMER,
+    portal: 'client',
     email: 'customer@example.com',
   });
   return 'Bearer valid.customer.token';

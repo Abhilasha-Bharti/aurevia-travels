@@ -17,6 +17,7 @@ export interface UploadedMedia {
 
 export interface SignedUploadParams {
   provider: 'cloudinary';
+  cloudName: string;
   uploadUrl: string;
   signature: string;
   timestamp: number;
@@ -24,6 +25,17 @@ export interface SignedUploadParams {
   folder: string;
   publicId: string;
   resourceType: 'image' | 'video';
+  allowedFormats?: string;
+  maxBytes?: number;
+}
+
+export interface VerifiedCloudAsset {
+  publicId: string;
+  resourceType: 'image' | 'video';
+  format: string;
+  bytes: number;
+  secureUrl: string;
+  thumbnailUrl?: string;
 }
 
 export interface MediaStorageProvider {
@@ -47,5 +59,12 @@ export interface MediaStorageProvider {
    * Generate short-lived, signed authorization parameters for direct-to-cloud upload.
    */
   signUpload?(destinationId: string, resourceType?: 'image' | 'video'): Promise<SignedUploadParams>;
-}
 
+  /**
+   * Verify an uploaded cloud asset's authoritative metadata directly against provider APIs.
+   */
+  verifyUploadedAsset?(
+    publicId: string,
+    resourceType: 'image' | 'video',
+  ): Promise<VerifiedCloudAsset>;
+}

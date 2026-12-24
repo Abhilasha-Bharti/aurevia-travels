@@ -53,6 +53,27 @@ export function validateDatabaseName(
   }
 }
 
+const LOCAL_SERVER_SELECTION_TIMEOUT_MS = 5000;
+const PRODUCTION_SERVER_SELECTION_TIMEOUT_MS = 15000;
+
+/**
+ * Resolve environment-appropriate Mongoose connection options.
+ * Preserves 5000 ms fail-fast for local development while allowing 15000 ms
+ * for remote staging/production replica-set discovery and TLS handshakes.
+ */
+export function getDatabaseConnectionOptions(
+  nodeEnv: string = env.nodeEnv,
+): mongoose.ConnectOptions {
+  return {
+    serverSelectionTimeoutMS:
+      nodeEnv === 'production'
+        ? PRODUCTION_SERVER_SELECTION_TIMEOUT_MS
+        : LOCAL_SERVER_SELECTION_TIMEOUT_MS,
+    maxPoolSize: 50,
+    family: 4,
+  };
+}
+
 /**
  * Connect to MongoDB.
  * Handles connection events, IPv4 preference, database-isolation guards, and graceful shutdown.
@@ -62,11 +83,7 @@ export async function connectDatabase(): Promise<void> {
     const uriDbName = extractDatabaseName(env.mongodbUri);
     validateDatabaseName(uriDbName, env.nodeEnv, env.mongodbDbName);
 
-    await mongoose.connect(env.mongodbUri, {
-      serverSelectionTimeoutMS: 5000, // 5s fail-fast for cluster connection issues
-      maxPoolSize: 50,                // Bounded connection pool for server workloads
-      family: 4,                      // Prefer IPv4 so localhost resolves reliably with IPv4-bound mongod
-    });
+    await mongoose.connect(env.mongodbUri, getDatabaseConnectionOptions(env.nodeEnv));
 
     const sanitizedUri = env.mongodbUri.replace(/\/\/[^@]+@/, '//***@');
     const dbName = mongoose.connection.name;

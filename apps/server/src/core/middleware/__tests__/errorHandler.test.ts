@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
 import { errorHandler } from '../errorHandler.js';
 import { NotFoundError } from '../../errors/index.js';
 
@@ -100,5 +101,52 @@ describe('errorHandler Middleware', () => {
         }),
       }),
     );
+  });
+
+  it('maps MulterError LIMIT_FILE_SIZE to 413 PAYLOAD_TOO_LARGE', () => {
+    const req = { requestId: 'req-multer-size', path: '/api/v1/destinations/1/media/upload' } as unknown as Request;
+    const res = createMockRes();
+    const err = new multer.MulterError('LIMIT_FILE_SIZE', 'file');
+
+    errorHandler(err, req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Uploaded file exceeds the maximum allowed size limit',
+        requestId: 'req-multer-size',
+      },
+    });
+  });
+
+  it('maps MulterError LIMIT_FILE_COUNT and LIMIT_UNEXPECTED_FILE to 400 VALIDATION_ERROR', () => {
+    const req = { requestId: 'req-multer-count', path: '/api/v1/destinations/1/media/upload-multiple' } as unknown as Request;
+    const resCount = createMockRes();
+    errorHandler(new multer.MulterError('LIMIT_FILE_COUNT', 'files'), req, resCount, next);
+
+    expect(resCount.status).toHaveBeenCalledWith(400);
+    expect(resCount.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Too many files in upload batch',
+        requestId: 'req-multer-count',
+      },
+    });
+
+    const resField = createMockRes();
+    errorHandler(new multer.MulterError('LIMIT_UNEXPECTED_FILE', 'wrongField'), req, resField, next);
+
+    expect(resField.status).toHaveBeenCalledWith(400);
+    expect(resField.json).toHaveBeenCalledWith({
+      success: false,
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: 'Unexpected file upload field name',
+        requestId: 'req-multer-count',
+      },
+    });
   });
 });
