@@ -1,76 +1,93 @@
-import { useState, useEffect } from 'react';
-import type { IMedia } from '@aurevia/shared-types';
-import * as hotelApi from '../api/hotel.api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { ArrowDown, ArrowUp, Plus, Star, Trash2, UploadCloud } from 'lucide-react';
+import { Permission, type IMedia } from '@aurevia/shared-types';
+import type { RootState } from '@/store';
 import { resolveMediaUrl } from '@/lib/media-utils';
+import { hasPermission } from '@/lib/permissions';
+import { Alert, Badge, Button, Card, Skeleton } from '@/components/ui';
+import { ConfirmDialog } from '@/components/shared';
+import * as hotelApi from '../api/hotel.api';
 
 interface MediaManagerProps {
   hotelId: string;
 }
 
+const MAX_IMAGE_SIZE = 15 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
+
 /**
  * Hotel Media Manager — Admin Component
  *
- * Manages the full media lifecycle for a hotel:
- * - View gallery with ordered media
- * - Add media by URL
- * - Set primary/cover image
- * - Update alt text
- * - Reorder via move up/down
- * - Delete media items
+ * Manages hotel property imagery with permission-aware upload,
+ * primary cover designation, ordering, alt-text editing, and confirmed deletion.
  */
 export function MediaManager({ hotelId }: MediaManagerProps) {
+  const user = useSelector((state: RootState) => state.auth.user);
+  const canUpload = hasPermission(user, Permission.ACCOMMODATIONS_CREATE);
+  const canUpdateMedia = hasPermission(user, Permission.ACCOMMODATIONS_UPDATE);
+  const canDeleteMedia = hasPermission(user, Permission.ACCOMMODATIONS_DELETE);
+
   const [media, setMedia] = useState<IMedia[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [operationLoading, setOperationLoading] = useState<string | null>(null);
 
-  // Add form state
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
 
-  // Editing alt text
   const [editingAltId, setEditingAltId] = useState<string | null>(null);
   const [editingAltValue, setEditingAltValue] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<IMedia | null>(null);
 
-  async function loadMedia() {
+  useEffect(() => {
+    previewUrlRef.current = previewUrl;
+  }, [previewUrl]);
+
+  const loadMedia = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       const data = await hotelApi.listHotelMedia(hotelId);
       setMedia(data);
     } catch {
-      setError('Failed to load media');
+      setError('Failed to load hotel media assets.');
     } finally {
       setLoading(false);
     }
-  }
-
-  useEffect(() => {
-    loadMedia();
   }, [hotelId]);
 
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedFile) return;
-    try {
-      setAdding(true);
-      setError(null);
-      
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-      
-      await hotelApi.uploadHotelMedia(hotelId, formData);
-      
-      handleCancelUpload();
-      await loadMedia();
-    } catch {
-      setError('Failed to upload media');
-    } finally {
-      setAdding(false);
-    }
-  }
+  useEffect(() => {
+    let active = true;
+    hotelApi
+      .listHotelMedia(hotelId)
+      .then((data) => {
+        if (!active) return;
+        setMedia(data);
+        setError(null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setError('Failed to load hotel media assets.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hotelId]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+      }
+    };
+  }, []);
 
   function handleCancelUpload() {
     setShowAddForm(false);
@@ -85,21 +102,47 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
-      setError('Please select a valid image file');
+    const ext = `.${file.name.split('.').pop()?.toLowerCase()}`;
+    const validType =
+      ALLOWED_IMAGE_TYPES.includes(file.type) ||
+      ['.jpg', '.jpeg', '.png', '.webp', '.avif'].includes(ext);
+
+    if (!validType) {
+      setError('Unsupported format. Please select a JPG, PNG, WebP, or AVIF image.');
       return;
     }
 
-    if (file.size > 10 * 1024 * 1024) {
-      setError('File is too large. Maximum size is 10MB.');
+    if (file.size > MAX_IMAGE_SIZE) {
+      setError('File exceeds maximum allowed image size of 15 MB.');
       return;
     }
 
+    setError(null);
     setSelectedFile(file);
     if (previewUrl) {
       URL.revokeObjectURL(previewUrl);
     }
     setPreviewUrl(URL.createObjectURL(file));
+  }
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedFile || adding || !canUpload) return;
+
+    try {
+      setAdding(true);
+      setError(null);
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+      await hotelApi.uploadHotelMedia(hotelId, formData);
+      handleCancelUpload();
+      await loadMedia();
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { error?: { message?: string } } } };
+      setError(apiErr?.response?.data?.error?.message || 'Failed to upload image.');
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function handleSetPrimary(mediaId: string) {
@@ -108,19 +151,21 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
       await hotelApi.updateHotelMedia(hotelId, mediaId, { isPrimary: true });
       await loadMedia();
     } catch {
-      setError('Failed to set cover image');
+      setError('Failed to set cover image.');
     } finally {
       setOperationLoading(null);
     }
   }
 
-  async function handleDelete(mediaId: string) {
+  async function handleConfirmDelete() {
+    if (!deleteTarget) return;
     try {
-      setOperationLoading(mediaId);
-      await hotelApi.deleteHotelMedia(hotelId, mediaId);
+      setOperationLoading(deleteTarget.id);
+      await hotelApi.deleteHotelMedia(hotelId, deleteTarget.id);
+      setDeleteTarget(null);
       await loadMedia();
     } catch {
-      setError('Failed to delete media');
+      setError('Failed to remove hotel media asset.');
     } finally {
       setOperationLoading(null);
     }
@@ -129,11 +174,11 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
   async function handleSaveAlt(mediaId: string) {
     try {
       setOperationLoading(mediaId);
-      await hotelApi.updateHotelMedia(hotelId, mediaId, { alt: editingAltValue });
+      await hotelApi.updateHotelMedia(hotelId, mediaId, { alt: editingAltValue.trim() });
       setEditingAltId(null);
       await loadMedia();
     } catch {
-      setError('Failed to update alt text');
+      setError('Failed to update alt text.');
     } finally {
       setOperationLoading(null);
     }
@@ -147,14 +192,15 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
 
     const newOrder = [...media];
     [newOrder[currentIndex], newOrder[swapIndex]] = [newOrder[swapIndex]!, newOrder[currentIndex]!];
-    const mediaIds = newOrder.map((m) => m.id);
 
     try {
       setOperationLoading(mediaId);
-      const reordered = await hotelApi.reorderHotelMedia(hotelId, { mediaIds });
+      const reordered = await hotelApi.reorderHotelMedia(hotelId, {
+        mediaIds: newOrder.map((m) => m.id),
+      });
       setMedia(reordered);
     } catch {
-      setError('Failed to reorder media');
+      setError('Failed to reorder media.');
     } finally {
       setOperationLoading(null);
     }
@@ -162,211 +208,235 @@ export function MediaManager({ hotelId }: MediaManagerProps) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#D4AF37] border-t-transparent" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading hotel media">
+        {[1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-48 w-full rounded-xl" />
+        ))}
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <Alert variant="error" onDismiss={() => setError(null)}>
           {error}
-          <button onClick={() => setError(null)} className="ml-3 text-red-500 underline">
-            Dismiss
-          </button>
-        </div>
+        </Alert>
       )}
 
-      {/* Media Grid */}
       {media.length === 0 ? (
-        <div className="rounded-lg border-2 border-dashed border-gray-300 p-8 text-center">
-          <p className="text-sm font-medium text-gray-500">No media yet</p>
-          <p className="mt-1 text-xs text-gray-400">
-            Add images to create a gallery for this hotel.
+        <div className="rounded-xl border border-dashed border-ivory-border bg-ivory/40 p-8 text-center">
+          <p className="text-sm font-semibold text-slate-800">No hotel images uploaded yet</p>
+          <p className="mt-1 text-xs text-slate-600">
+            Upload property photographs to create a curated visual gallery.
           </p>
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {media.map((item, index) => (
-            <div
+            <Card
               key={item.id}
-              className={`group relative overflow-hidden rounded-lg border bg-white shadow-sm transition ${
-                item.isPrimary
-                  ? 'border-[#D4AF37] ring-2 ring-[#D4AF37]/30'
-                  : 'border-gray-200 hover:border-gray-300'
+              padding="none"
+              elevation="xs"
+              className={`overflow-hidden ${
+                item.isPrimary ? 'border-accent ring-2 ring-accent/30' : ''
               }`}
             >
-              {/* Image */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden bg-gray-100">
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
                 <img
                   src={resolveMediaUrl(item.url)}
                   alt={item.alt || 'Hotel image'}
                   className="h-full w-full object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = '';
-                    (e.target as HTMLImageElement).alt = 'Failed to load image';
-                    (e.target as HTMLImageElement).className =
-                      'h-full w-full flex items-center justify-center bg-gray-200';
-                  }}
                 />
                 {item.isPrimary && (
-                  <span className="absolute left-2 top-2 rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                  <Badge
+                    variant="brand"
+                    className="absolute top-2.5 left-2.5 bg-accent text-primary border-accent font-bold"
+                  >
                     Cover
-                  </span>
-                )}
-                {operationLoading === item.id && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                    <div className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  </div>
+                  </Badge>
                 )}
               </div>
 
-              {/* Actions */}
-              <div className="p-3">
-                {/* Alt text */}
+              <div className="space-y-3 p-3.5">
                 {editingAltId === item.id ? (
-                  <div className="mb-2 flex gap-2">
+                  <div className="space-y-2">
+                    <label
+                      className="text-[11px] font-semibold text-slate-700"
+                      htmlFor={`hotel-alt-${item.id}`}
+                    >
+                      Alt Text
+                    </label>
                     <input
+                      id={`hotel-alt-${item.id}`}
                       type="text"
                       value={editingAltValue}
                       onChange={(e) => setEditingAltValue(e.target.value)}
-                      className="flex-1 rounded border border-gray-300 px-2 py-1 text-xs focus:border-[#0B2345] focus:outline-none"
                       placeholder="Alt text for accessibility"
+                      className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
-                    <button
-                      onClick={() => handleSaveAlt(item.id)}
-                      className="rounded bg-[#0B2345] px-2 py-1 text-xs text-white hover:bg-slate-800"
-                    >
-                      Save
-                    </button>
-                    <button
-                      onClick={() => setEditingAltId(null)}
-                      className="rounded border border-gray-300 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"
-                    >
-                      Cancel
-                    </button>
+                    <div className="flex justify-end gap-1.5">
+                      <Button variant="ghost" size="sm" onClick={() => setEditingAltId(null)}>
+                        Cancel
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => handleSaveAlt(item.id)}
+                        disabled={operationLoading !== null}
+                      >
+                        Save
+                      </Button>
+                    </div>
                   </div>
                 ) : (
-                  <button
-                    onClick={() => {
-                      setEditingAltId(item.id);
-                      setEditingAltValue(item.alt);
-                    }}
-                    className="mb-2 block w-full truncate text-left text-xs text-gray-500 hover:text-gray-700"
-                    title={item.alt || 'Click to add alt text'}
-                  >
-                    {item.alt ? `Alt: ${item.alt}` : '+ Add alt text'}
-                  </button>
-                )}
-
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex gap-1">
-                    {/* Move Up */}
-                    <button
-                      onClick={() => handleMove(item.id, 'up')}
-                      disabled={index === 0 || operationLoading !== null}
-                      className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-30"
-                      aria-label="Move up"
-                      title="Move up"
-                    >
-                      ↑
-                    </button>
-                    {/* Move Down */}
-                    <button
-                      onClick={() => handleMove(item.id, 'down')}
-                      disabled={index === media.length - 1 || operationLoading !== null}
-                      className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-30"
-                      aria-label="Move down"
-                      title="Move down"
-                    >
-                      ↓
-                    </button>
-                  </div>
-                  <div className="flex gap-1">
-                    {!item.isPrimary && (
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="truncate text-xs text-slate-600" title={item.alt || 'No alt text'}>
+                      {item.alt ? `Alt: ${item.alt}` : 'No alt text added'}
+                    </p>
+                    {canUpdateMedia && (
                       <button
-                        onClick={() => handleSetPrimary(item.id)}
-                        disabled={operationLoading !== null}
-                        className="rounded px-2 py-1 text-xs text-[#D4AF37] hover:bg-amber-50 disabled:opacity-50"
-                        title="Set as cover image"
+                        type="button"
+                        onClick={() => {
+                          setEditingAltId(item.id);
+                          setEditingAltValue(item.alt);
+                        }}
+                        className="shrink-0 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
-                        Set Cover
+                        Edit alt
                       </button>
                     )}
-                    <button
-                      onClick={() => handleDelete(item.id)}
-                      disabled={operationLoading !== null}
-                      className="rounded px-2 py-1 text-xs text-red-500 hover:bg-red-50 disabled:opacity-50"
-                      title="Remove media"
-                    >
-                      Remove
-                    </button>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between border-t border-ivory-border pt-2.5">
+                  <div className="flex items-center gap-1">
+                    {canUpdateMedia && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(item.id, 'up')}
+                          disabled={index === 0 || operationLoading !== null}
+                          aria-label="Move image up"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-ivory-border text-slate-600 hover:bg-ivory disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMove(item.id, 'down')}
+                          disabled={index === media.length - 1 || operationLoading !== null}
+                          aria-label="Move image down"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-ivory-border text-slate-600 hover:bg-ivory disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {canUpdateMedia && !item.isPrimary && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={<Star className="h-3.5 w-3.5 text-accent-text" />}
+                        onClick={() => handleSetPrimary(item.id)}
+                        disabled={operationLoading !== null}
+                      >
+                        Cover
+                      </Button>
+                    )}
+                    {canDeleteMedia && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(item)}
+                        disabled={operationLoading !== null}
+                        aria-label={`Remove ${item.alt || 'hotel image'}`}
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50 hover:text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-600 disabled:opacity-35"
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
-            </div>
+            </Card>
           ))}
         </div>
       )}
 
-      {/* Add Media Form */}
-      {showAddForm ? (
-        <form onSubmit={handleAdd} className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-          <h4 className="mb-3 text-sm font-semibold text-gray-700">Upload Image</h4>
-          <div className="space-y-3">
+      {canUpload &&
+        (showAddForm ? (
+          <form
+            onSubmit={handleAdd}
+            className="space-y-4 rounded-xl border border-ivory-border bg-ivory/60 p-4 sm:p-5"
+          >
+            <div className="flex items-center gap-2">
+              <UploadCloud className="h-4 w-4 text-primary" aria-hidden="true" />
+              <h4 className="text-sm font-semibold text-slate-900">Upload Property Image</h4>
+            </div>
+
             <div>
-              <label className="mb-1 block text-xs font-medium text-gray-600" htmlFor="media-file">
-                Select Image File *
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700" htmlFor="media-file">
+                Select Image File <span className="text-rose-600">*</span>
               </label>
               <input
                 id="media-file"
                 type="file"
-                accept="image/jpeg, image/png, image/webp"
+                accept="image/jpeg,image/png,image/webp,image/avif"
                 onChange={handleFileSelect}
-                className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345]"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-primary-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
-              <p className="mt-1 text-xs text-gray-500">Supported formats: JPG, PNG, WEBP. Max size: 10MB.</p>
+              <p className="mt-1 text-xs text-slate-600">
+                Supported formats: JPG, PNG, WebP, AVIF (max 15 MB).
+              </p>
             </div>
-            
-            {/* Preview */}
+
             {previewUrl && (
-              <div className="relative aspect-video w-full max-w-xs overflow-hidden rounded-lg bg-gray-100">
-                <img
-                  src={previewUrl}
-                  alt="Preview"
-                  className="h-full w-full object-cover"
-                />
+              <div className="aspect-video w-full max-w-xs overflow-hidden rounded-lg border border-ivory-border bg-white">
+                <img src={previewUrl} alt="Upload preview" className="h-full w-full object-cover" />
               </div>
             )}
-            
-            <div className="flex gap-2 pt-1">
-              <button
+
+            <div className="flex flex-wrap gap-2">
+              <Button
                 type="submit"
-                disabled={adding || !selectedFile}
-                className="rounded-lg bg-[#0B2345] px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-50"
+                variant="primary"
+                size="md"
+                isLoading={adding}
+                loadingText="Uploading…"
+                disabled={!selectedFile}
               >
-                {adding ? 'Uploading…' : 'Upload Image'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCancelUpload}
-                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
+                Upload Image
+              </Button>
+              <Button variant="outline" size="md" onClick={handleCancelUpload} disabled={adding}>
                 Cancel
-              </button>
+              </Button>
             </div>
-          </div>
-        </form>
-      ) : (
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="rounded-lg border-2 border-dashed border-gray-300 px-4 py-3 text-sm font-medium text-gray-500 transition hover:border-[#0B2345] hover:text-[#0B2345]"
-        >
-          + Upload Image
-        </button>
-      )}
+          </form>
+        ) : (
+          <Button
+            variant="outline"
+            size="md"
+            leftIcon={<Plus className="h-4 w-4" />}
+            onClick={() => setShowAddForm(true)}
+          >
+            Upload Hotel Image
+          </Button>
+        ))}
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        isLoading={Boolean(deleteTarget && operationLoading === deleteTarget.id)}
+        title="Remove hotel image?"
+        description="Are you sure you want to remove this image from the hotel gallery?"
+        secondaryDescription="This permanently removes the image from the hotel media array."
+        confirmLabel="Remove image"
+        confirmLoadingLabel="Removing…"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

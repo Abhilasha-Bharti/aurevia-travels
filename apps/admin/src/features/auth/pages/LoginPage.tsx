@@ -1,208 +1,228 @@
-import { useState } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
-import { loginUser, clearError } from '../store/authSlice';
-import type { AppDispatch, RootState } from '@/store';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { loginSchema } from '@aurevia/validation';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Checkbox,
+  Input,
+} from '@/components/ui';
+import type { AppDispatch, RootState } from '@/store';
+import { clearError, loginUser } from '../store/authSlice';
 
 export function LoginPage() {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { isLoading, error } = useSelector((state: RootState) => state.auth);
+  const authNotice = (location.state as { notice?: string } | null)?.notice;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const activeError = validationError || error;
+  const isSubmitting = isLoading;
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (isSubmittingRef.current || isLoading) return;
+
     setValidationError(null);
     dispatch(clearError());
 
-    // Validate inputs
     const result = loginSchema.safeParse({ email, password, rememberMe });
     if (!result.success) {
-      setValidationError(result.error.errors[0].message);
+      setValidationError(result.error.errors[0]?.message || 'Please check your sign-in details');
       return;
     }
 
-    const res = await dispatch(loginUser({ email, password, rememberMe }));
-    if (loginUser.fulfilled.match(res)) {
-      navigate('/dashboard');
-    } else {
-      // Clear password on failed authentication attempt
-      setPassword('');
+    try {
+      isSubmittingRef.current = true;
+      const res = await dispatch(loginUser(result.data));
+      if (loginUser.fulfilled.match(res)) {
+        navigate('/dashboard');
+      } else {
+        setPassword('');
+      }
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50 md:flex-row flex-col">
-      {/* Left side - Brand/Visual (Hidden on mobile) */}
-      <div className="hidden md:flex md:w-1/2 flex-col justify-between bg-[#0B2345] p-12 text-white lg:p-24 relative overflow-hidden">
-        {/* Subtle decorative elements for premium feel */}
-        <div className="absolute inset-0 opacity-10 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-white via-transparent to-transparent"></div>
-        <div className="absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-[#D4AF37] opacity-5 blur-3xl"></div>
-        
-        <div className="relative z-10">
-          <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded bg-[#D4AF37] flex items-center justify-center">
-              <span className="text-xl font-bold text-[#0B2345] leading-none">A</span>
-            </div>
-            <h1 className="text-2xl font-bold tracking-widest uppercase text-white">Aurevia</h1>
+    <div className="flex min-h-screen flex-col bg-ivory lg:flex-row">
+      {/* Left Brand Editorial Panel (Desktop / Tablet Landscape lg+) */}
+      <aside className="relative hidden flex-col justify-between overflow-hidden bg-primary p-12 text-white lg:flex lg:w-[46%] xl:w-1/2 xl:p-20">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(255,255,255,0.12),transparent_60%)]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-28 -left-28 h-80 w-80 rounded-full bg-accent/15 blur-3xl"
+        />
+
+        <div className="relative z-10 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent shadow-sm">
+            <span className="font-heading text-xl font-bold leading-none text-primary">A</span>
+          </div>
+          <div>
+            <span className="block font-display text-xl font-bold tracking-[0.2em] text-white uppercase">
+              Aurevia
+            </span>
+            <span className="block text-[11px] font-medium tracking-[0.18em] text-accent uppercase">
+              Travels
+            </span>
           </div>
         </div>
 
-        <div className="relative z-10 max-w-md">
-          <h2 className="text-4xl font-light leading-tight tracking-tight text-white mb-6">
-            Travel, <br />
-            <span className="font-semibold text-[#D4AF37]">Your Way.</span>
-          </h2>
-          <p className="text-lg text-slate-300 font-light leading-relaxed">
-            Welcome to the Aurevia Travels command center. Manage curated itineraries, premium stays, and unforgettable experiences globally.
+        <div className="relative z-10 max-w-md space-y-6">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-medium tracking-wide text-accent-200">
+            <ShieldCheck className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+            <span>Authorized Staff Workspace</span>
+          </div>
+          <h1 className="font-heading text-4xl font-semibold leading-tight tracking-tight text-white xl:text-5xl">
+            Travel,{' '}
+            <span className="text-accent">Your Way.</span>
+          </h1>
+          <p className="text-base leading-relaxed text-slate-300">
+            Sign in to the Aurevia Travels operations console to curate destinations, manage stays
+            and inquiries, and orchestrate bespoke client journeys.
           </p>
         </div>
 
-        <div className="relative z-10">
-          <p className="text-xs font-medium uppercase tracking-widest text-slate-400">
-            Secure Admin Workspace &copy; {new Date().getFullYear()}
-          </p>
+        <div className="relative z-10 flex items-center gap-2 text-xs font-medium tracking-wider text-slate-400 uppercase">
+          <LockKeyhole className="h-3.5 w-3.5 text-accent/80" aria-hidden="true" />
+          <span>Protected Operations Access &copy; {new Date().getFullYear()} Aurevia Travels</span>
         </div>
-      </div>
+      </aside>
 
-      {/* Right side - Login Form */}
-      <div className="flex w-full md:w-1/2 flex-col items-center justify-center p-8 sm:p-12 lg:p-24 bg-white relative">
-        <div className="w-full max-w-sm">
-          
-          {/* Mobile brand header */}
-          <div className="md:hidden flex items-center justify-center gap-3 mb-12">
-            <div className="h-8 w-8 rounded bg-[#0B2345] flex items-center justify-center">
-              <span className="text-xl font-bold text-[#D4AF37] leading-none">A</span>
+      {/* Right Authentication Form Surface */}
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:px-6 lg:px-12 xl:px-16">
+        <div className="w-full max-w-md min-w-0">
+          {/* Compact Mobile / Tablet Brand Header */}
+          <div className="mb-6 flex items-center justify-center gap-3 lg:hidden">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-accent shadow-xs">
+              <span className="font-heading text-lg font-bold leading-none">A</span>
             </div>
-            <h1 className="text-2xl font-bold tracking-widest uppercase text-[#0B2345]">Aurevia</h1>
+            <div>
+              <span className="block font-display text-lg font-bold tracking-[0.18em] text-primary uppercase">
+                Aurevia Travels
+              </span>
+              <span className="block text-[11px] font-medium tracking-wider text-accent-text uppercase">
+                Operations Portal
+              </span>
+            </div>
           </div>
 
-          <div className="mb-10 text-center md:text-left">
-            <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-              Admin Portal
-            </h2>
-            <p className="mt-2 text-sm text-slate-500">
-              Please sign in to access your workspace.
-            </p>
-          </div>
+          <Card padding="lg" elevation="md" className="overflow-hidden">
+            <CardHeader className="border-b-0 px-0 pt-0 pb-5">
+              <CardTitle className="font-heading text-2xl font-semibold text-slate-900">
+                Admin Portal
+              </CardTitle>
+              <CardDescription className="mt-1.5 text-sm text-slate-600">
+                Sign in with your Aurevia Travels staff credentials to access your workspace.
+              </CardDescription>
+            </CardHeader>
 
-          <form className="space-y-5" onSubmit={handleSubmit}>
-            {/* Global/Validation Errors */}
-            {(error || validationError) && (
-              <div className="rounded border border-red-200 bg-red-50 p-4" role="alert" aria-live="assertive">
-                <p className="text-sm font-medium text-red-800">
-                  {validationError || error}
-                </p>
-              </div>
-            )}
+            <CardContent className="p-0">
+              <form className="space-y-5" onSubmit={handleSubmit} noValidate>
+                {authNotice && !activeError && (
+                  <Alert variant="success">{authNotice}</Alert>
+                )}
 
-            <div>
-              <label
-                htmlFor="email-address"
-                className="mb-1.5 block text-sm font-medium text-slate-700"
-              >
-                Email Address
-              </label>
-              <input
-                id="email-address"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                className="block w-full rounded-md border border-slate-300 px-4 py-2.5 text-slate-900 placeholder:text-slate-500 focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345] sm:text-sm transition-colors"
-                placeholder="name@aurevia.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={isLoading}
-                aria-invalid={!!(error || validationError)}
-              />
-            </div>
-            
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-1.5 block text-sm font-medium text-slate-700"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
+                {activeError && <Alert variant="error">{activeError}</Alert>}
+
+                <Input
+                  id="email-address"
+                  name="email"
+                  type="email"
+                  label="Email Address"
+                  autoComplete="email"
+                  required
+                  placeholder="name@aurevia.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(activeError) || undefined}
+                />
+
+                <Input
                   id="password"
                   name="password"
                   type={showPassword ? 'text' : 'password'}
+                  label="Password"
                   autoComplete="current-password"
                   required
-                  className="block w-full rounded-md border border-slate-300 px-4 py-2.5 pr-12 text-slate-900 placeholder:text-slate-500 focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345] sm:text-sm transition-colors"
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  disabled={isLoading}
-                  aria-invalid={!!(error || validationError)}
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(activeError) || undefined}
+                  rightAddon={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      disabled={isSubmitting}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      className="inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md px-1.5 text-slate-600 transition-colors hover:bg-slate-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  }
                 />
-                <button
-                  type="button"
-                  className="absolute inset-y-0 right-0 flex items-center pr-4 text-xs font-medium text-slate-500 hover:text-slate-800 focus:outline-none focus:text-slate-800"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
 
-            <div className="flex items-center justify-between mt-4">
-              <div className="flex items-center">
-                <input
-                  id="remember-me"
-                  name="remember-me"
-                  type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 text-[#0B2345] focus:ring-[#0B2345]"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  disabled={isLoading}
-                />
-                <label htmlFor="remember-me" className="ml-2 block text-sm text-slate-700">
-                  Remember Me
-                </label>
-              </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <Checkbox
+                    id="remember-me"
+                    name="rememberMe"
+                    label="Remember me"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    disabled={isSubmitting}
+                  />
 
-              <div className="text-sm">
-                <a href="/forgot-password" onClick={(e) => { e.preventDefault(); navigate('/forgot-password'); }} className="font-medium text-[#D4AF37] hover:text-[#B3932F]">
-                  Forgot password?
-                </a>
-              </div>
-            </div>
+                  <Link
+                    to="/forgot-password"
+                    className="rounded-sm py-1 text-sm font-medium text-accent-text transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
 
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="flex w-full justify-center items-center rounded-md border border-transparent bg-[#0B2345] px-4 py-3 text-sm font-medium text-white shadow-sm hover:bg-[#081831] focus:outline-none focus:ring-2 focus:ring-[#0B2345] focus:ring-offset-2 disabled:opacity-70 disabled:cursor-not-allowed transition-all"
-                aria-busy={isLoading}
-              >
-                {isLoading ? (
-                  <>
-                    <svg className="animate-spin -ml-1 mr-2 h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                    </svg>
-                    Authenticating...
-                  </>
-                ) : (
-                  'Sign In'
-                )}
-              </button>
-            </div>
-          </form>
-          
+                <div className="pt-1">
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    isLoading={isSubmitting}
+                    loadingText="Signing in..."
+                  >
+                    Sign In
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

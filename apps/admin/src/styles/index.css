@@ -1,73 +1,60 @@
+@import './tokens.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Aurevia Admin — shares the same design token system as client */
+/* Aurevia Admin — Global Foundations */
 
 @layer base {
-  :root {
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 214 73% 16%;
-    --primary-foreground: 46 60% 53%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
-    --accent: 46 60% 53%;
-    --accent-foreground: 214 73% 16%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 214 73% 16%;
-    --radius: 0.5rem;
-  }
-
-  .dark {
-    --background: 222 40% 10%;
-    --foreground: 210 20% 90%;
-    --card: 220 35% 12%;
-    --card-foreground: 210 20% 90%;
-    --popover: 220 35% 12%;
-    --popover-foreground: 210 20% 90%;
-    --primary: 214 73% 16%;
-    --primary-foreground: 46 60% 53%;
-    --secondary: 220 30% 18%;
-    --secondary-foreground: 210 20% 90%;
-    --muted: 220 25% 20%;
-    --muted-foreground: 215 16% 57%;
-    --accent: 46 60% 53%;
-    --accent-foreground: 214 73% 16%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 217 33% 17%;
-    --input: 217 33% 20%;
-    --ring: 46 60% 53%;
-  }
-
-  * {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
     @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    font-family: var(--font-body);
   }
 
   body {
     @apply bg-background text-foreground font-body antialiased;
+    margin: 0;
+    line-height: 1.5;
+    overflow-x: clip;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
-  /* Accessible form control contrast defaults */
+  ::selection {
+    background-color: var(--brand-navy);
+    color: var(--brand-white);
+  }
+
+  /* Accessible keyboard focus indicator */
+  :focus-visible {
+    outline: 2px solid var(--brand-navy);
+    outline-offset: 2px;
+  }
+
+  /* Accessible form control contrast & inheritance defaults */
+  input,
+  textarea,
+  select,
+  button {
+    font-family: inherit;
+  }
+
   input,
   textarea,
   select {
-    color: #0f172a;
+    color: var(--text-primary);
   }
 
   input::placeholder,
   textarea::placeholder {
-    color: #64748b;
+    color: var(--text-subtle);
     opacity: 1;
   }
 
@@ -77,7 +64,78 @@
   input:-webkit-autofill:focus,
   textarea:-webkit-autofill,
   select:-webkit-autofill {
-    -webkit-text-fill-color: #0f172a;
+    -webkit-text-fill-color: var(--text-primary);
     transition: background-color 5000s ease-in-out 0s;
+  }
+
+  /* Reduced motion accessibility */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* Opt-in editorial typography helpers (never forced globally onto dense tables) */
+  .aurevia-display {
+    font-family: var(--font-heading);
+    font-size: 1.875rem;
+    line-height: 1.2;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .aurevia-page-title {
+    font-family: var(--font-heading);
+    font-size: 1.5rem;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+  }
+
+  .aurevia-section-title {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+  }
+
+  .aurevia-kpi-value {
+    font-family: var(--font-display);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .aurevia-label {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .aurevia-caption {
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    color: var(--text-muted);
+  }
+
+  .aurevia-table-header {
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
   }
 }

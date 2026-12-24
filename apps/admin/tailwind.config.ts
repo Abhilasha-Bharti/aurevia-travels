@@ -7,7 +7,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // ── Aurevia Brand (shared with client) ───────────
+        // ── Aurevia Brand & Neutrals ──────────────────────
         primary: {
           DEFAULT: '#0B2345',
           50: '#EAF0F7',
@@ -23,6 +23,7 @@ const config: Config = {
         },
         accent: {
           DEFAULT: '#D4AF37',
+          text: '#7A5C12', // WCAG AA accessible gold text on light surfaces
           50: '#FBF6E6',
           100: '#F5E9BF',
           200: '#EDDB95',
@@ -33,6 +34,11 @@ const config: Config = {
           700: '#957A22',
           800: '#725E1A',
           900: '#4F4112',
+        },
+        ivory: {
+          DEFAULT: '#F8F7F3',
+          subtle: '#F2EFE8',
+          border: '#E6E2D8',
         },
         surface: {
           dark: '#0A1628',
@@ -54,7 +60,23 @@ const config: Config = {
           900: '#212529',
         },
 
-        // ── Shadcn UI CSS Variable Tokens ────────────────
+        // ── Semantic Status Palette ───────────────────────
+        semantic: {
+          successBg: 'var(--status-success-bg)',
+          successBorder: 'var(--status-success-border)',
+          successText: 'var(--status-success-text)',
+          warningBg: 'var(--status-warning-bg)',
+          warningBorder: 'var(--status-warning-border)',
+          warningText: 'var(--status-warning-text)',
+          errorBg: 'var(--status-error-bg)',
+          errorBorder: 'var(--status-error-border)',
+          errorText: 'var(--status-error-text)',
+          infoBg: 'var(--status-info-bg)',
+          infoBorder: 'var(--status-info-border)',
+          infoText: 'var(--status-info-text)',
+        },
+
+        // ── CSS Variable Tokens ───────────────────────────
         border: 'hsl(var(--border))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
@@ -87,9 +109,33 @@ const config: Config = {
         display: ['Outfit', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
+        xl: 'var(--radius-xl)',
+        lg: 'var(--radius-lg)',
+        md: 'var(--radius-md)',
+        sm: 'var(--radius-sm)',
+      },
+      boxShadow: {
+        '2xs': 'var(--shadow-2xs)',
+        xs: 'var(--shadow-xs)',
+        sm: 'var(--shadow-sm)',
+        md: 'var(--shadow-md)',
+        lg: 'var(--shadow-lg)',
+      },
+      backdropBlur: {
+        xs: 'var(--blur-xs)',
+      },
+      zIndex: {
+        sticky: 'var(--z-sticky)',
+        header: 'var(--z-header)',
+        backdrop: 'var(--z-backdrop)',
+        sidebar: 'var(--z-sidebar)',
+        modal: 'var(--z-modal)',
+        popover: 'var(--z-popover)',
+        toast: 'var(--z-toast)',
+      },
+      transitionDuration: {
+        fast: '150ms',
+        base: '200ms',
       },
     },
   },

@@ -1,9 +1,12 @@
 import { adminApiClient } from '@/lib/api-client';
-import type { IDestination, ICountry, IRegion } from '@aurevia/shared-types';
+import type { IDestination, ICountry, IRegion, IMedia } from '@aurevia/shared-types';
 import type {
   CreateDestinationInput,
   UpdateDestinationInput,
   DestinationQueryInput,
+  AddDestinationMediaInput,
+  UpdateDestinationMediaInput,
+  ReorderDestinationMediaInput,
 } from '@aurevia/validation';
 
 export interface PaginatedResponse<T> {
@@ -24,6 +27,82 @@ export interface SingleResponse<T> {
   data: T;
 }
 
+// ─── Response Normalizers ───────────────────────────────────
+// Backend `.lean()` queries omit Mongoose `toJSON` transforms and return `_id`.
+// Normalizing `_id -> id` keeps Admin lists, selects, and edit lookups consistent
+// across both `.toJSON()` and `.lean()` endpoints.
+
+type RawRecord = Record<string, unknown> & {
+  id?: unknown;
+  _id?: unknown;
+};
+
+function resolveId(raw: unknown): string {
+  if (typeof raw === 'string') return raw;
+  if (raw && typeof raw === 'object') {
+    const obj = raw as RawRecord;
+    if (typeof obj.id === 'string' && obj.id) return obj.id;
+    if (typeof obj._id === 'string' && obj._id) return obj._id;
+    if (typeof (obj as { toString?: () => string }).toString === 'function') {
+      const str = String(obj);
+      if (str && str !== '[object Object]') return str;
+    }
+  }
+  return '';
+}
+
+function normalizeCountry(raw: ICountry | RawRecord): ICountry {
+  const rec = raw as RawRecord;
+  return {
+    ...(raw as ICountry),
+    id: resolveId(rec.id) || resolveId(rec._id),
+    alpha3Code: typeof rec.alpha3Code === 'string' ? rec.alpha3Code : undefined,
+    sortOrder: typeof rec.sortOrder === 'number' ? rec.sortOrder : 0,
+    isActive: rec.isActive !== false,
+  };
+}
+
+function normalizeRegion(raw: IRegion | RawRecord): IRegion {
+  const rec = raw as RawRecord;
+  return {
+    ...(raw as IRegion),
+    id: resolveId(rec.id) || resolveId(rec._id),
+    country: resolveId(rec.country),
+    code: typeof rec.code === 'string' ? rec.code : undefined,
+    type: typeof rec.type === 'string' ? (rec.type as IRegion['type']) : undefined,
+    sortOrder: typeof rec.sortOrder === 'number' ? rec.sortOrder : 0,
+    isActive: rec.isActive !== false,
+  };
+}
+
+export function normalizeMediaItem(raw: IMedia | RawRecord, fallbackOrder = 0): IMedia {
+  const rec = raw as RawRecord;
+  return {
+    ...(raw as IMedia),
+    id: resolveId(rec.id) || resolveId(rec._id),
+    alt: typeof rec.alt === 'string' ? rec.alt : '',
+    order: typeof rec.order === 'number' ? rec.order : fallbackOrder,
+    isPrimary: Boolean(rec.isPrimary),
+    ...(typeof rec.thumbnailUrl === 'string' && rec.thumbnailUrl
+      ? { thumbnailUrl: rec.thumbnailUrl }
+      : {}),
+  };
+}
+
+function normalizeDestination(raw: IDestination | RawRecord): IDestination {
+  const rec = raw as RawRecord;
+  const rawMedia = Array.isArray(rec.media) ? (rec.media as Array<IMedia | RawRecord>) : [];
+  const normalizedRegion = resolveId(rec.region);
+  const normalizedCountry = resolveId(rec.country);
+  return {
+    ...(raw as IDestination),
+    id: resolveId(rec.id) || resolveId(rec._id),
+    region: normalizedRegion || undefined,
+    country: normalizedCountry || undefined,
+    media: rawMedia.map((m, idx) => normalizeMediaItem(m, idx)),
+  };
+}
+
 // ─── Destination API calls (Admin) ─────────────────────────
 
 /**
@@ -36,7 +115,10 @@ export async function listDestinationsAdmin(
     '/destinations/admin',
     { params },
   );
-  return response.data;
+  return {
+    ...response.data,
+    data: (response.data.data ?? []).map(normalizeDestination),
+  };
 }
 
 /**
@@ -46,7 +128,7 @@ export async function getDestinationByIdAdmin(id: string): Promise<IDestination>
   const response = await adminApiClient.get<SingleResponse<IDestination>>(
     `/destinations/admin/${id}`,
   );
-  return response.data.data;
+  return normalizeDestination(response.data.data);
 }
 
 /**
@@ -59,7 +141,7 @@ export async function createDestination(
     '/destinations',
     data,
   );
-  return response.data.data;
+  return normalizeDestination(response.data.data);
 }
 
 /**
@@ -73,7 +155,7 @@ export async function updateDestination(
     `/destinations/${id}`,
     data,
   );
-  return response.data.data;
+  return normalizeDestination(response.data.data);
 }
 
 /**
@@ -88,7 +170,7 @@ export async function archiveDestination(id: string): Promise<void> {
 
 export async function listCountries(): Promise<ICountry[]> {
   const response = await adminApiClient.get<SingleResponse<ICountry[]>>('/destinations/countries');
-  return response.data.data;
+  return (response.data.data ?? []).map(normalizeCountry);
 }
 
 export async function createCountry(data: {
@@ -100,7 +182,7 @@ export async function createCountry(data: {
     '/destinations/countries',
     data,
   );
-  return response.data.data;
+  return normalizeCountry(response.data.data);
 }
 
 // ─── Region API calls ───────────────────────────────────────
@@ -110,7 +192,7 @@ export async function listRegions(countryId?: string): Promise<IRegion[]> {
     '/destinations/regions',
     { params: countryId ? { countryId } : {} },
   );
-  return response.data.data;
+  return (response.data.data ?? []).map(normalizeRegion);
 }
 
 export async function createRegion(data: {
@@ -123,28 +205,25 @@ export async function createRegion(data: {
     '/destinations/regions',
     data,
   );
-  return response.data.data;
+  return normalizeRegion(response.data.data);
 }
 
 // ─── Media API calls ────────────────────────────────────────
-
-import type { IMedia } from '@aurevia/shared-types';
-import type {
-  AddDestinationMediaInput,
-  UpdateDestinationMediaInput,
-  ReorderDestinationMediaInput,
-} from '@aurevia/validation';
 
 export async function listDestinationMedia(destinationId: string): Promise<IMedia[]> {
   const response = await adminApiClient.get<SingleResponse<IMedia[]>>(
     `/destinations/${destinationId}/media`,
   );
-  return response.data.data;
+  return (response.data.data ?? []).map((m, idx) => normalizeMediaItem(m, idx));
 }
 
 export async function uploadDestinationMedia(
   destinationId: string,
   formData: FormData,
+  options?: {
+    onUploadProgress?: (progressEvent: { loaded: number; total?: number }) => void;
+    signal?: AbortSignal;
+  },
 ): Promise<IMedia> {
   const response = await adminApiClient.post<SingleResponse<IMedia>>(
     `/destinations/${destinationId}/media/upload`,
@@ -153,15 +232,17 @@ export async function uploadDestinationMedia(
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      onUploadProgress: options?.onUploadProgress,
+      signal: options?.signal,
     },
   );
-  return response.data.data;
+  return normalizeMediaItem(response.data.data);
 }
 
 export async function uploadMultipleDestinationMedia(
   destinationId: string,
   formData: FormData,
-  onUploadProgress?: (progressEvent: any) => void,
+  onUploadProgress?: (progressEvent: { loaded: number; total?: number }) => void,
 ): Promise<IMedia[]> {
   const response = await adminApiClient.post<SingleResponse<IMedia[]>>(
     `/destinations/${destinationId}/media/upload-multiple`,
@@ -173,7 +254,7 @@ export async function uploadMultipleDestinationMedia(
       onUploadProgress,
     },
   );
-  return response.data.data;
+  return (response.data.data ?? []).map((m, idx) => normalizeMediaItem(m, idx));
 }
 
 export async function addDestinationMedia(
@@ -184,7 +265,7 @@ export async function addDestinationMedia(
     `/destinations/${destinationId}/media`,
     data,
   );
-  return response.data.data;
+  return normalizeMediaItem(response.data.data);
 }
 
 export async function updateDestinationMedia(
@@ -196,7 +277,7 @@ export async function updateDestinationMedia(
     `/destinations/${destinationId}/media/${mediaId}`,
     data,
   );
-  return response.data.data;
+  return normalizeMediaItem(response.data.data);
 }
 
 export async function deleteDestinationMedia(
@@ -214,5 +295,19 @@ export async function reorderDestinationMedia(
     `/destinations/${destinationId}/media/reorder`,
     data,
   );
-  return response.data.data;
+  return (response.data.data ?? []).map((m, idx) => normalizeMediaItem(m, idx));
 }
+
+export {
+  cloudinaryUploadClient,
+  DestinationMediaUploadError,
+  signDestinationMediaUpload,
+  uploadFileDirectToCloudinary,
+  finalizeDestinationMedia,
+  uploadDestinationMediaDirect,
+  type MediaUploadStage,
+  type DirectMediaUploadProgress,
+  type DirectCloudinarySignedParams,
+  type DirectCloudinaryUploadResult,
+  type DirectUploadWorkflowResult,
+} from './destinationMediaUpload.api';

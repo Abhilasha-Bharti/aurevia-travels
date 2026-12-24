@@ -1,42 +1,74 @@
 import { createSlice, createAsyncThunk, type PayloadAction } from '@reduxjs/toolkit';
 import type { IHotel, ICountry, IRegion, IRoom } from '@aurevia/shared-types';
-import type { CreateHotelInput, UpdateHotelInput, HotelQueryInput, CreateRoomInput, UpdateRoomInput, RoomQueryInput } from '@aurevia/validation';
+import type {
+  CreateHotelInput,
+  UpdateHotelInput,
+  HotelQueryInput,
+  CreateRoomInput,
+  UpdateRoomInput,
+  RoomQueryInput,
+} from '@aurevia/validation';
 import * as hotelApi from '@/features/hotels/api/hotel.api';
 
 // ─── State ─────────────────────────────────────────────────
 
+export interface PaginationState {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrev: boolean;
+}
+
 export interface HotelState {
   hotels: IHotel[];
   hotelRooms: IRoom[];
+  roomsHotelId: string | null;
+  activeRoomsRequestId: string | null;
   selectedRoom: IRoom | null;
   selectedHotel: IHotel | null;
   countries: ICountry[];
   regions: IRegion[];
-  pagination: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-    hasNext: boolean;
-    hasPrev: boolean;
-  } | null;
+  pagination: PaginationState | null;
+  roomPagination: PaginationState | null;
   isLoading: boolean;
+  isDetailLoading: boolean;
+  isRoomsLoading: boolean;
   isSubmitting: boolean;
+  isRoomSubmitting: boolean;
   error: string | null;
+  detailError: string | null;
+  detailErrorStatus: number | null;
+  roomsError: string | null;
 }
 
 const initialState: HotelState = {
   hotels: [],
   hotelRooms: [],
+  roomsHotelId: null,
+  activeRoomsRequestId: null,
   selectedRoom: null,
   selectedHotel: null,
   countries: [],
   regions: [],
   pagination: null,
+  roomPagination: null,
   isLoading: false,
+  isDetailLoading: false,
+  isRoomsLoading: false,
   isSubmitting: false,
+  isRoomSubmitting: false,
   error: null,
+  detailError: null,
+  detailErrorStatus: null,
+  roomsError: null,
 };
+
+interface RejectedDetailError {
+  message: string;
+  status: number | null;
+}
 
 // ─── Async Thunks ──────────────────────────────────────────
 
@@ -52,14 +84,23 @@ export const fetchHotels = createAsyncThunk(
   },
 );
 
-export const fetchHotelById = createAsyncThunk(
+export const fetchHotelById = createAsyncThunk<
+  IHotel,
+  string,
+  { rejectValue: RejectedDetailError }
+>(
   'hotels/fetchById',
   async (id: string, { rejectWithValue }) => {
     try {
       return await hotelApi.getHotelByIdAdmin(id);
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: { message?: string } } } };
-      return rejectWithValue(err.response?.data?.error?.message || 'Failed to load hotel');
+      const err = error as {
+        response?: { status?: number; data?: { error?: { message?: string } } };
+      };
+      return rejectWithValue({
+        message: err.response?.data?.error?.message || 'Failed to load hotel',
+        status: err.response?.status ?? null,
+      });
     }
   },
 );
@@ -125,10 +166,12 @@ export const fetchRegions = createAsyncThunk(
   },
 );
 
-
 export const fetchRooms = createAsyncThunk(
   'hotels/fetchRooms',
-  async ({ hotelId, params }: { hotelId: string; params?: Partial<RoomQueryInput> }, { rejectWithValue }) => {
+  async (
+    { hotelId, params }: { hotelId: string; params?: Partial<RoomQueryInput> },
+    { rejectWithValue },
+  ) => {
     try {
       return await hotelApi.listRoomsAdmin(hotelId, params);
     } catch (error: unknown) {
@@ -183,12 +226,26 @@ const hotelSlice = createSlice({
   reducers: {
     clearError(state) {
       state.error = null;
+      state.detailError = null;
+      state.detailErrorStatus = null;
+    },
+    clearRoomsError(state) {
+      state.roomsError = null;
+    },
+    clearRooms(state) {
+      state.hotelRooms = [];
+      state.roomPagination = null;
+      state.roomsHotelId = null;
+      state.activeRoomsRequestId = null;
+      state.roomsError = null;
     },
     clearSelectedRoom(state) {
       state.selectedRoom = null;
     },
     clearSelected(state) {
       state.selectedHotel = null;
+      state.detailError = null;
+      state.detailErrorStatus = null;
     },
     setSelectedHotel(state, action: PayloadAction<IHotel | null>) {
       state.selectedHotel = action.payload;
@@ -214,16 +271,26 @@ const hotelSlice = createSlice({
     // fetchHotelById
     builder
       .addCase(fetchHotelById.pending, (state) => {
+        state.isDetailLoading = true;
         state.isLoading = true;
-        state.error = null;
+        state.detailError = null;
+        state.detailErrorStatus = null;
       })
       .addCase(fetchHotelById.fulfilled, (state, action) => {
+        state.isDetailLoading = false;
         state.isLoading = false;
         state.selectedHotel = action.payload;
+        state.detailError = null;
+        state.detailErrorStatus = null;
       })
       .addCase(fetchHotelById.rejected, (state, action) => {
+        state.isDetailLoading = false;
         state.isLoading = false;
-        state.error = action.payload as string;
+        state.selectedHotel = null;
+        const msg = action.payload?.message ?? 'Failed to load hotel';
+        state.detailError = msg;
+        state.detailErrorStatus = action.payload?.status ?? null;
+        state.error = msg;
       });
 
     // createHotel
@@ -262,7 +329,7 @@ const hotelSlice = createSlice({
         state.error = action.payload as string;
       });
 
-    // archiveHotel (removes from list view)
+    // archiveHotel
     builder
       .addCase(archiveHotel.fulfilled, (state, action) => {
         state.hotels = state.hotels.filter((d) => d.id !== action.payload);
@@ -274,53 +341,86 @@ const hotelSlice = createSlice({
         state.error = action.payload as string;
       });
 
-    
-    // fetchRooms
+    // fetchRooms — hotel-scoped and request-tracked so stale responses never leak
     builder
-      .addCase(fetchRooms.pending, (state) => {
-        state.isLoading = true;
-        state.error = null;
+      .addCase(fetchRooms.pending, (state, action) => {
+        state.isRoomsLoading = true;
+        state.roomsError = null;
+        state.activeRoomsRequestId = action.meta.requestId;
+        if (state.roomsHotelId !== action.meta.arg.hotelId) {
+          state.roomsHotelId = action.meta.arg.hotelId;
+          state.hotelRooms = [];
+          state.roomPagination = null;
+        }
       })
       .addCase(fetchRooms.fulfilled, (state, action) => {
-        state.isLoading = false;
+        if (
+          state.activeRoomsRequestId !== action.meta.requestId ||
+          state.roomsHotelId !== action.meta.arg.hotelId
+        ) {
+          return;
+        }
+        state.isRoomsLoading = false;
         state.hotelRooms = action.payload.data;
+        state.roomPagination = action.payload.pagination ?? null;
       })
       .addCase(fetchRooms.rejected, (state, action) => {
-        state.isLoading = false;
-        state.error = action.payload as string;
+        if (state.activeRoomsRequestId !== action.meta.requestId) {
+          return;
+        }
+        state.isRoomsLoading = false;
+        state.hotelRooms = [];
+        state.roomPagination = null;
+        state.roomsError = action.payload as string;
       });
 
-    // createRoom
+    // createRoom — only prepend if the created room belongs to the currently loaded hotel
     builder
       .addCase(createRoom.pending, (state) => {
+        state.isRoomSubmitting = true;
         state.isSubmitting = true;
-        state.error = null;
+        state.roomsError = null;
       })
       .addCase(createRoom.fulfilled, (state, action) => {
+        state.isRoomSubmitting = false;
         state.isSubmitting = false;
-        state.hotelRooms.unshift(action.payload);
+        if (action.payload && state.roomsHotelId === action.payload.hotelId) {
+          state.hotelRooms.unshift(action.payload);
+        }
       })
       .addCase(createRoom.rejected, (state, action) => {
+        state.isRoomSubmitting = false;
         state.isSubmitting = false;
-        state.error = action.payload as string;
+        state.roomsError = action.payload as string;
       });
 
-    // updateRoom
+    // updateRoom — update in place only if still in active hotel, else remove if reassigned away
     builder
       .addCase(updateRoom.pending, (state) => {
+        state.isRoomSubmitting = true;
         state.isSubmitting = true;
-        state.error = null;
+        state.roomsError = null;
       })
       .addCase(updateRoom.fulfilled, (state, action) => {
+        state.isRoomSubmitting = false;
         state.isSubmitting = false;
-        const idx = state.hotelRooms.findIndex((r) => r.id === action.payload?.id);
-        if (idx !== -1 && action.payload) {
-          state.hotelRooms[idx] = action.payload;
+        const updated = action.payload;
+        if (!updated) return;
+
+        if (state.roomsHotelId !== null && updated.hotelId !== state.roomsHotelId) {
+          state.hotelRooms = state.hotelRooms.filter((r) => r.id !== updated.id);
+          return;
+        }
+
+        const idx = state.hotelRooms.findIndex((r) => r.id === updated.id);
+        if (idx !== -1) {
+          state.hotelRooms[idx] = updated;
         }
       })
       .addCase(updateRoom.rejected, (state, action) => {
+        state.isRoomSubmitting = false;
         state.isSubmitting = false;
-        state.error = action.payload as string;
+        state.roomsError = action.payload as string;
       });
 
     // archiveRoom
@@ -329,7 +429,7 @@ const hotelSlice = createSlice({
         state.hotelRooms = state.hotelRooms.filter((r) => r.id !== action.payload);
       })
       .addCase(archiveRoom.rejected, (state, action) => {
-        state.error = action.payload as string;
+        state.roomsError = action.payload as string;
       });
 
     // fetchCountries
@@ -344,5 +444,12 @@ const hotelSlice = createSlice({
   },
 });
 
-export const { clearError, clearSelected, clearSelectedRoom, setSelectedHotel } = hotelSlice.actions;
+export const {
+  clearError,
+  clearRooms,
+  clearRoomsError,
+  clearSelected,
+  clearSelectedRoom,
+  setSelectedHotel,
+} = hotelSlice.actions;
 export default hotelSlice.reducer;

@@ -1,5 +1,10 @@
 import { adminApiClient } from '@/lib/api-client';
-import type { LoginInput } from '@aurevia/validation';
+import type {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  LoginInput,
+  ResetPasswordInput,
+} from '@aurevia/validation';
 import type { AuthUser } from '@aurevia/shared-types';
 
 export interface AuthResponse {
@@ -11,6 +16,11 @@ export interface RefreshResponse {
   accessToken: string;
 }
 
+export interface ChangePasswordResponse {
+  message: string;
+  requiresReauth?: boolean;
+}
+
 export const authApi = {
   login: async (credentials: LoginInput) => {
     const { data } = await adminApiClient.post<{ data: AuthResponse }>('/auth/admin/login', credentials);
@@ -18,27 +28,44 @@ export const authApi = {
   },
 
   refresh: async () => {
-    const { data } = await adminApiClient.post<{ data: RefreshResponse }>('/auth/refresh');
+    const { data } = await adminApiClient.post<{ data: RefreshResponse }>('/auth/admin/refresh');
     return data.data;
   },
 
   logout: async () => {
-    const { data } = await adminApiClient.post<{ data: { message: string } }>('/auth/logout');
+    const { data } = await adminApiClient.post<{ data: { message: string } }>('/auth/admin/logout');
     return data.data;
   },
 
-  getCurrentUser: async () => {
-    const { data } = await adminApiClient.get<{ data: AuthUser }>('/auth/admin/me');
+  getCurrentUser: async (options?: { skipAuthRefresh?: boolean }) => {
+    const { data } = await adminApiClient.get<{ data: AuthUser }>(
+      '/auth/admin/me',
+      options?.skipAuthRefresh ? { _skipAuthRefresh: true } : undefined,
+    );
     return data.data;
   },
 
-  forgotPassword: async (payload: { email: string }) => {
-    const { data } = await adminApiClient.post<{ data: { message: string } }>('/auth/forgot-password', payload);
+  forgotPassword: async (payload: ForgotPasswordInput) => {
+    const { data } = await adminApiClient.post<{ data: { message: string } }>(
+      '/auth/forgot-password',
+      payload,
+    );
     return data.data;
   },
 
-  resetPassword: async (payload: any) => {
-    const { data } = await adminApiClient.post<{ data: { message: string } }>('/auth/reset-password', payload);
+  resetPassword: async (payload: ResetPasswordInput) => {
+    const { data } = await adminApiClient.post<{ data: { message: string } }>(
+      '/auth/reset-password',
+      payload,
+    );
+    return data.data;
+  },
+
+  changePassword: async (payload: ChangePasswordInput) => {
+    const { data } = await adminApiClient.post<{ data: ChangePasswordResponse }>(
+      '/auth/admin/change-password',
+      payload,
+    );
     return data.data;
   },
 };

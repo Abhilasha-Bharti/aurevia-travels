@@ -1,10 +1,18 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
-import { useDispatch, useSelector } from 'react-redux';
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
+import { Permission } from '@aurevia/shared-types';
 import { AdminShell } from '../layouts/AdminShell';
+import { UnauthorizedPage } from '../features/auth/pages/UnauthorizedPage';
 import { initAuth, clearAuth } from '../features/auth/store/authSlice';
-import { INTERNAL_ROLES } from '@aurevia/shared-types';
-import type { AppDispatch, RootState } from '@/store';
+import type { AppDispatch } from '@/store';
+import {
+  ContentLoader,
+  FullScreenLoader,
+  PermissionRoute,
+  ProtectedRoute,
+  PublicRoute,
+} from './RouteGuards';
 
 // ── Route-Level Code Splitting ──────────────────────────────────────
 const LoginPage = lazy(() =>
@@ -60,69 +68,31 @@ const HotelFormPage = lazy(() =>
     default: m.HotelFormPage,
   })),
 );
+const RoomListPage = lazy(() =>
+  import('../features/hotels/pages/RoomListPage').then((m) => ({
+    default: m.RoomListPage,
+  })),
+);
 const EmployeesPage = lazy(() =>
   import('../features/employees/pages/EmployeesPage').then((m) => ({
     default: m.EmployeesPage,
   })),
 );
 const RolesPage = lazy(() =>
-  import('../features/employees/pages/RolesPage').then((m) => ({
-    default: m.RolesPage,
+  import('../features/employees/pages/RolesPage').then((m) => ({ default: m.RolesPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import('../features/auth/pages/ChangePasswordPage').then((m) => ({
+    default: m.ChangePasswordPage,
   })),
 );
 
-/**
- * Loading state before auth initialization completes or for full-screen transitions
- */
-function FullScreenLoader() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-900">
-      <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#D4AF37] border-t-transparent" />
-    </div>
-  );
-}
-
-/**
- * Loading state for content areas inside the admin shell
- */
-function ContentLoader() {
-  return (
-    <div className="flex h-64 items-center justify-center">
-      <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#D4AF37] border-t-transparent" />
-    </div>
-  );
-}
-
-function LazyPublicRoute({ children }: { children: React.ReactNode }) {
+function LazyPublicRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<FullScreenLoader />}>{children}</Suspense>;
 }
 
-function LazyAdminRoute({ children }: { children: React.ReactNode }) {
+function LazyAdminRoute({ children }: { children: ReactNode }) {
   return <Suspense fallback={<ContentLoader />}>{children}</Suspense>;
-}
-
-/**
- * Route protection wrapper
- */
-function ProtectedRoute() {
-  const { isAuthenticated, isInitialized, user } = useSelector((state: RootState) => state.auth);
-
-  if (!isInitialized) return <FullScreenLoader />;
-  if (!isAuthenticated || !user || !(INTERNAL_ROLES as readonly string[]).includes(user.role)) {
-    return <Navigate to="/login" replace />;
-  }
-  return <Outlet />;
-}
-
-/**
- * Public route wrapper (redirects to /dashboard if already logged in)
- */
-function PublicRoute() {
-  const { isAuthenticated, isInitialized } = useSelector((state: RootState) => state.auth);
-
-  if (!isInitialized) return <FullScreenLoader />;
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />;
-  return <Outlet />;
 }
 
 /**
@@ -184,121 +154,178 @@ export function AppRouter() {
         {/* Protected Admin Routes (Shell) */}
         <Route element={<ProtectedRoute />}>
           <Route element={<AdminShell />}>
-            {/* Dashboard */}
+            {/* Account Security (All authenticated internal staff) */}
             <Route
-              path="/dashboard"
+              path="/account/change-password"
               element={
                 <LazyAdminRoute>
-                  <DashboardPage />
+                  <ChangePasswordPage />
                 </LazyAdminRoute>
               }
             />
+
+            {/* Dashboard */}
+            <Route element={<PermissionRoute requiredPermission={Permission.DASHBOARD_READ} />}>
+              <Route
+                path="/dashboard"
+                element={
+                  <LazyAdminRoute>
+                    <DashboardPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
 
             {/* Customer Inquiries */}
-            <Route
-              path="/inquiries"
-              element={
-                <LazyAdminRoute>
-                  <InquiryListPage />
-                </LazyAdminRoute>
-              }
-            />
+            <Route element={<PermissionRoute requiredPermission={Permission.LEADS_READ} />}>
+              <Route
+                path="/inquiries"
+                element={
+                  <LazyAdminRoute>
+                    <InquiryListPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
 
             {/* Destinations */}
-            <Route
-              path="/destinations"
-              element={
-                <LazyAdminRoute>
-                  <DestinationListPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/destinations/new"
-              element={
-                <LazyAdminRoute>
-                  <DestinationFormPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/destinations/:id/edit"
-              element={
-                <LazyAdminRoute>
-                  <DestinationFormPage />
-                </LazyAdminRoute>
-              }
-            />
+            <Route element={<PermissionRoute requiredPermission={Permission.DESTINATIONS_READ} />}>
+              <Route
+                path="/destinations"
+                element={
+                  <LazyAdminRoute>
+                    <DestinationListPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.DESTINATIONS_CREATE} />}>
+              <Route
+                path="/destinations/new"
+                element={
+                  <LazyAdminRoute>
+                    <DestinationFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.DESTINATIONS_UPDATE} />}>
+              <Route
+                path="/destinations/:id/edit"
+                element={
+                  <LazyAdminRoute>
+                    <DestinationFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
 
             {/* Places */}
-            <Route
-              path="/places"
-              element={
-                <LazyAdminRoute>
-                  <PlaceListPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/places/new"
-              element={
-                <LazyAdminRoute>
-                  <PlaceFormPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/places/:id/edit"
-              element={
-                <LazyAdminRoute>
-                  <PlaceFormPage />
-                </LazyAdminRoute>
-              }
-            />
+            <Route element={<PermissionRoute requiredPermission={Permission.PLACES_READ} />}>
+              <Route
+                path="/places"
+                element={
+                  <LazyAdminRoute>
+                    <PlaceListPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.PLACES_CREATE} />}>
+              <Route
+                path="/places/new"
+                element={
+                  <LazyAdminRoute>
+                    <PlaceFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.PLACES_UPDATE} />}>
+              <Route
+                path="/places/:id/edit"
+                element={
+                  <LazyAdminRoute>
+                    <PlaceFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
 
             {/* Hotels */}
-            <Route
-              path="/hotels"
-              element={
-                <LazyAdminRoute>
-                  <HotelListPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/hotels/new"
-              element={
-                <LazyAdminRoute>
-                  <HotelFormPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/hotels/:id/edit"
-              element={
-                <LazyAdminRoute>
-                  <HotelFormPage />
-                </LazyAdminRoute>
-              }
-            />
+            <Route element={<PermissionRoute requiredPermission={Permission.ACCOMMODATIONS_READ} />}>
+              <Route
+                path="/hotels"
+                element={
+                  <LazyAdminRoute>
+                    <HotelListPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.ACCOMMODATIONS_CREATE} />}>
+              <Route
+                path="/hotels/new"
+                element={
+                  <LazyAdminRoute>
+                    <HotelFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+            <Route element={<PermissionRoute requiredPermission={Permission.ACCOMMODATIONS_UPDATE} />}>
+              <Route
+                path="/hotels/:id/edit"
+                element={
+                  <LazyAdminRoute>
+                    <HotelFormPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+
+            {/* Rooms */}
+            <Route element={<PermissionRoute requiredPermission={Permission.ROOMS_READ} />}>
+              <Route
+                path="/rooms"
+                element={
+                  <LazyAdminRoute>
+                    <RoomListPage />
+                  </LazyAdminRoute>
+                }
+              />
+              <Route
+                path="/hotels/:hotelId/rooms"
+                element={
+                  <LazyAdminRoute>
+                    <RoomListPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
 
             {/* Employees & Roles */}
-            <Route
-              path="/employees"
-              element={
-                <LazyAdminRoute>
-                  <EmployeesPage />
-                </LazyAdminRoute>
-              }
-            />
-            <Route
-              path="/roles"
-              element={
-                <LazyAdminRoute>
-                  <RolesPage />
-                </LazyAdminRoute>
-              }
-            />
+            <Route element={<PermissionRoute requiredPermission={Permission.USERS_READ} />}>
+              <Route
+                path="/employees"
+                element={
+                  <LazyAdminRoute>
+                    <EmployeesPage />
+                  </LazyAdminRoute>
+                }
+              />
+              <Route
+                path="/roles"
+                element={
+                  <LazyAdminRoute>
+                    <RolesPage />
+                  </LazyAdminRoute>
+                }
+              />
+            </Route>
+
+            {/* Explicit Access Restricted fallback route */}
+            <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
             {/* Default redirect */}
             <Route path="/" element={<Navigate to="/dashboard" replace />} />

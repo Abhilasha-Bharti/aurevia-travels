@@ -1,30 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import type { AppDispatch, RootState } from '../../../store';
+import { Archive, Eye, MapPin, Pencil, Plus, RotateCcw, Search } from 'lucide-react';
 import {
-  fetchDestinations,
-  fetchCountries,
-  fetchRegions,
+  Permission,
+  type DestinationStatusValue,
+  type IDestination,
+} from '@aurevia/shared-types';
+import type { AppDispatch, RootState } from '@/store';
+import {
   archiveDestination,
   clearError,
+  fetchCountries,
+  fetchDestinations,
+  fetchRegions,
 } from '@/features/destinations/store/destinationSlice';
-import { Badge } from '../../../components/ui/Badge';
-import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
-import { Permission, type IDestination, type DestinationStatusValue } from '@aurevia/shared-types';
+import { hasPermission } from '@/lib/permissions';
 import { resolveMediaUrl } from '@/lib/media-utils';
+import { Button, Card, Input, Select, Skeleton } from '@/components/ui';
+import { buttonVariants } from '@/components/ui/button-styles';
+import {
+  EmptyState,
+  EntityDetailModal,
+  ErrorState,
+  FeaturedBadge,
+  MediaThumbnail,
+  ModulePageHeader,
+  PaginationControls,
+  StatusBadge,
+} from '@/components/shared';
+import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
 
-const STATUS_LABELS: Record<DestinationStatusValue, string> = {
-  draft: 'Draft',
-  published: 'Published',
-  archived: 'Archived',
-};
-
-const STATUS_BADGE_VARIANT: Record<DestinationStatusValue, 'draft' | 'published' | 'archived'> = {
-  draft: 'draft',
-  published: 'published',
-  archived: 'archived',
-};
+type SortOptionValue = 'sortOrder:asc' | 'name:asc' | 'createdAt:desc' | 'createdAt:asc';
 
 function getDestinationThumbnail(d: IDestination): string | undefined {
   const primaryMedia = d.media?.find((m) => m.isPrimary);
@@ -44,14 +51,9 @@ function getDestinationThumbnailAlt(d: IDestination): string {
 /**
  * Admin Destination List Page
  *
- * Professional inventory management with:
- * - Country & Region cascade filters
- * - Name / description search
- * - Status & Featured tracking
- * - Cover thumbnail display with luxury fallback
- * - Permission-aware actions (create, edit, archive)
- * - Skeleton loading & error recovery
- * - Mobile-responsive layout
+ * Inventory management with Country & Region cascade filters, search,
+ * status & featured filtering, sorting, responsive table/cards, read-only detail view,
+ * permission-gated actions, and archive confirmation.
  */
 export function DestinationListPage() {
   const dispatch = useDispatch<AppDispatch>();
@@ -62,37 +64,43 @@ export function DestinationListPage() {
     (state: RootState) => state.destinations,
   );
 
-  const canCreate = user?.role === 'super_admin' || user?.permissions?.includes(Permission.DESTINATIONS_CREATE);
-  const canUpdate = user?.role === 'super_admin' || user?.permissions?.includes(Permission.DESTINATIONS_UPDATE);
-  const canArchive = user?.role === 'super_admin' || user?.permissions?.includes(Permission.DESTINATIONS_ARCHIVE);
+  const canCreate = hasPermission(user, Permission.DESTINATIONS_CREATE);
+  const canUpdate = hasPermission(user, Permission.DESTINATIONS_UPDATE);
+  const canArchive = hasPermission(user, Permission.DESTINATIONS_ARCHIVE);
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<DestinationStatusValue | ''>('');
-  const [countryFilter, setCountryFilter] = useState<string>('');
-  const [regionFilter, setRegionFilter] = useState<string>('');
+  const [countryFilter, setCountryFilter] = useState('');
+  const [regionFilter, setRegionFilter] = useState('');
+  const [featuredFilter, setFeaturedFilter] = useState<'' | 'true' | 'false'>('');
+  const [sortOption, setSortOption] = useState<SortOptionValue>('createdAt:desc');
   const [page, setPage] = useState(1);
+
+  const [viewTarget, setViewTarget] = useState<IDestination | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<IDestination | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevSearchRef = useRef(search);
 
-  // Load countries & all regions on mount for name mapping & filter options
   useEffect(() => {
     dispatch(fetchCountries());
     dispatch(fetchRegions(undefined));
   }, [dispatch]);
 
-  // Lookup maps for fast entity resolution
   const regionMap = useMemo(() => new Map(regions.map((r) => [r.id, r])), [regions]);
   const countryMap = useMemo(() => new Map(countries.map((c) => [c.id, c])), [countries]);
 
-  // Filtered regions for the region dropdown
   const filteredRegions = useMemo(() => {
     if (!countryFilter) return regions;
     return regions.filter((r) => r.country === countryFilter);
   }, [regions, countryFilter]);
 
-  // Load destinations when filters or page change
-  const loadDestinations = () => {
+  const [sortBy, sortOrder] = sortOption.split(':') as [
+    'sortOrder' | 'name' | 'createdAt',
+    'asc' | 'desc',
+  ];
+
+  const loadDestinations = useCallback(() => {
     dispatch(
       fetchDestinations({
         page,
@@ -101,29 +109,44 @@ export function DestinationListPage() {
         status: statusFilter || undefined,
         countryId: countryFilter || undefined,
         regionId: regionFilter || undefined,
+        isFeatured: featuredFilter ? featuredFilter === 'true' : undefined,
+        sortBy,
+        sortOrder,
       }),
     );
-  };
+  }, [
+    dispatch,
+    page,
+    search,
+    statusFilter,
+    countryFilter,
+    regionFilter,
+    featuredFilter,
+    sortBy,
+    sortOrder,
+  ]);
 
   useEffect(() => {
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(() => {
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+
+    if (searchChanged) {
+      searchTimeout.current = setTimeout(() => {
+        loadDestinations();
+      }, 250);
+    } else {
       loadDestinations();
-    }, 300);
+    }
+
     return () => {
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
     };
-  }, [dispatch, page, search, statusFilter, countryFilter, regionFilter]);
-
-  function handleSearch(e: React.ChangeEvent<HTMLInputElement>) {
-    setSearch(e.target.value);
-    setPage(1);
-  }
+  }, [loadDestinations, search]);
 
   function handleCountryFilter(e: React.ChangeEvent<HTMLSelectElement>) {
     const newCountry = e.target.value;
     setCountryFilter(newCountry);
-    // If current region doesn't belong to the newly selected country, clear it
     if (newCountry && regionFilter) {
       const currentRegion = regionMap.get(regionFilter);
       if (currentRegion && currentRegion.country !== newCountry) {
@@ -133,411 +156,563 @@ export function DestinationListPage() {
     setPage(1);
   }
 
-  function handleRegionFilter(e: React.ChangeEvent<HTMLSelectElement>) {
-    setRegionFilter(e.target.value);
-    setPage(1);
-  }
-
-  function handleStatusFilter(e: React.ChangeEvent<HTMLSelectElement>) {
-    setStatusFilter(e.target.value as DestinationStatusValue | '');
-    setPage(1);
-  }
-
   function handleResetFilters() {
     setSearch('');
     setStatusFilter('');
     setCountryFilter('');
     setRegionFilter('');
+    setFeaturedFilter('');
+    setSortOption('createdAt:desc');
     setPage(1);
   }
 
   async function handleArchiveConfirm() {
-    if (!archiveTarget) return;
+    if (!archiveTarget || isArchiving) return;
     setIsArchiving(true);
     await dispatch(archiveDestination(archiveTarget.id));
     setIsArchiving(false);
     setArchiveTarget(null);
   }
 
-  const hasActiveFilters = Boolean(search || statusFilter || countryFilter || regionFilter);
+  const hasActiveFilters = Boolean(
+    search || statusFilter || countryFilter || regionFilter || featuredFilter,
+  );
+
+  const viewRegion = viewTarget?.region ? regionMap.get(viewTarget.region) : null;
+  const viewCountry = viewRegion
+    ? countryMap.get(viewRegion.country)
+    : viewTarget?.country
+      ? countryMap.get(viewTarget.country)
+      : null;
 
   return (
-    <>
-      {/* Header */}
-      <div className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="flex items-center gap-3">
-                <h1 className="text-2xl font-bold tracking-tight text-slate-900">Destinations</h1>
-                {pagination && (
-                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                    {pagination.total} total
-                  </span>
-                )}
-              </div>
-              <p className="mt-1 text-sm text-slate-500">
-                Manage travel destinations, regional hierarchies, and luxury discovery catalogs.
-              </p>
-            </div>
-            {canCreate && (
-              <Link
-                to="/destinations/new"
-                id="create-destination-btn"
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#0B2345] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#123363] focus:outline-none focus:ring-2 focus:ring-[#0B2345] focus:ring-offset-2"
-              >
-                <svg className="h-4 w-4 text-[#D4AF37]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
-                </svg>
-                New Destination
-              </Link>
-            )}
-          </div>
-        </div>
-      </div>
+    <div className="min-h-full pb-12">
+      <ModulePageHeader
+        eyebrow="Travel Inventory"
+        title="Destinations"
+        description="Curate regional travel destinations, editorial metadata, cover galleries, and publication lifecycle."
+        countLabel={pagination ? `${pagination.total} total` : undefined}
+        actions={
+          canCreate ? (
+            <Link
+              to="/destinations/new"
+              id="create-destination-btn"
+              className={buttonVariants({ variant: 'primary', size: 'lg' })}
+            >
+              <Plus className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+              <span>Add Destination</span>
+            </Link>
+          ) : undefined
+        }
+      />
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        {/* Error banner with retry */}
+      <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {error && (
-          <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-2">
-              <svg className="h-5 w-5 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <p className="text-sm font-medium text-rose-800">{error}</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={loadDestinations}
-                className="rounded bg-rose-100 px-2.5 py-1 text-xs font-medium text-rose-800 transition hover:bg-rose-200"
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                onClick={() => dispatch(clearError())}
-                className="text-rose-500 hover:text-rose-700"
-                aria-label="Dismiss error"
-              >
-                ✕
-              </button>
-            </div>
-          </div>
+          <ErrorState
+            title="Could not load destinations"
+            message={error}
+            onRetry={loadDestinations}
+            onDismiss={() => dispatch(clearError())}
+          />
         )}
 
-        {/* Filters */}
-        <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            {/* Search Input */}
-            <div className="relative lg:col-span-2">
-              <svg
-                className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
+        {/* Search & Filter Controls */}
+        <Card padding="sm" elevation="sm">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="sm:col-span-2">
+              <Input
                 id="destination-search-input"
-                type="text"
+                type="search"
+                aria-label="Search destinations"
                 placeholder="Search by name, tag, or keyword…"
+                leftAddon={<Search className="h-4 w-4" />}
                 value={search}
-                onChange={handleSearch}
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder-slate-400 transition focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345]"
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
               />
             </div>
 
-            {/* Country Filter */}
-            <div>
-              <select
-                id="destination-country-filter"
-                value={countryFilter}
-                onChange={handleCountryFilter}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 transition focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345]"
-              >
-                <option value="">All Countries</option>
-                {countries.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              id="destination-country-filter"
+              aria-label="Filter by country"
+              value={countryFilter}
+              onChange={handleCountryFilter}
+              options={[
+                { value: '', label: 'All Countries' },
+                ...countries.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })),
+              ]}
+            />
 
-            {/* Region Filter */}
-            <div>
-              <select
-                id="destination-region-filter"
-                value={regionFilter}
-                onChange={handleRegionFilter}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 transition focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345]"
-              >
-                <option value="">All Regions</option>
-                {filteredRegions.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              id="destination-region-filter"
+              aria-label="Filter by region"
+              value={regionFilter}
+              onChange={(e) => {
+                setRegionFilter(e.target.value);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'All Regions' },
+                ...filteredRegions.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+            />
 
-            {/* Status Filter */}
-            <div>
-              <select
-                id="destination-status-filter"
-                value={statusFilter}
-                onChange={handleStatusFilter}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 transition focus:border-[#0B2345] focus:outline-none focus:ring-1 focus:ring-[#0B2345]"
-              >
-                <option value="">All Statuses</option>
-                <option value="draft">Draft</option>
-                <option value="published">Published</option>
-                <option value="archived">Archived</option>
-              </select>
+            <Select
+              id="destination-status-filter"
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as DestinationStatusValue | '');
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'draft', label: 'Draft' },
+                { value: 'published', label: 'Published' },
+                { value: 'archived', label: 'Archived' },
+              ]}
+            />
+
+            <div className="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-1 lg:grid-cols-1">
+              <Select
+                id="destination-featured-filter"
+                aria-label="Filter by featured status"
+                value={featuredFilter}
+                onChange={(e) => {
+                  setFeaturedFilter(e.target.value as '' | 'true' | 'false');
+                  setPage(1);
+                }}
+                options={[
+                  { value: '', label: 'All Visibility' },
+                  { value: 'true', label: 'Featured Only' },
+                  { value: 'false', label: 'Standard Only' },
+                ]}
+              />
             </div>
           </div>
 
-          {hasActiveFilters && (
-            <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
-              <span className="text-xs text-slate-500">
-                Filters active
-              </span>
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="text-xs font-semibold text-[#0B2345] hover:underline"
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-border pt-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="destination-sort-filter" className="text-xs font-medium text-slate-600">
+                Sort by
+              </label>
+              <select
+                id="destination-sort-filter"
+                value={sortOption}
+                onChange={(e) => {
+                  setSortOption(e.target.value as SortOptionValue);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
               >
-                Reset all filters
-              </button>
+                <option value="createdAt:desc">Newest First</option>
+                <option value="sortOrder:asc">Curated Order (Asc)</option>
+                <option value="name:asc">Name (A–Z)</option>
+                <option value="createdAt:asc">Oldest First</option>
+              </select>
             </div>
-          )}
-        </div>
 
-        {/* Table / Loading / Empty */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          {isLoading ? (
-            <div className="divide-y divide-slate-100">
-              <div className="flex items-center gap-4 bg-slate-50/50 px-6 py-3">
-                <span className="text-xs font-medium text-slate-400">Loading catalog…</span>
-              </div>
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={handleResetFilters}
+              >
+                Reset filters
+              </Button>
+            )}
+          </div>
+        </Card>
+
+        {/* Loading State */}
+        {isLoading ? (
+          <Card elevation="sm" padding="none" className="overflow-hidden">
+            <div role="status" aria-label="Loading destinations" className="divide-y divide-ivory-border">
               {[1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="flex items-center justify-between px-6 py-4 animate-pulse">
-                  <div className="flex items-center gap-4">
-                    <div className="h-11 w-11 rounded-lg bg-slate-200" />
+                <div key={i} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <div className="flex items-center gap-3.5">
+                    <Skeleton className="h-12 w-12 rounded-lg" />
                     <div className="space-y-2">
-                      <div className="h-4 w-40 rounded bg-slate-200" />
-                      <div className="h-3 w-64 rounded bg-slate-100" />
+                      <Skeleton className="h-4 w-40" />
+                      <Skeleton className="h-3 w-56" />
                     </div>
                   </div>
-                  <div className="flex items-center gap-6">
-                    <div className="h-4 w-24 rounded bg-slate-100" />
-                    <div className="h-6 w-16 rounded-full bg-slate-200" />
-                    <div className="h-4 w-12 rounded bg-slate-100" />
+                  <div className="hidden items-center gap-4 sm:flex">
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                    <Skeleton className="h-8 w-16 rounded-md" />
                   </div>
                 </div>
               ))}
             </div>
-          ) : destinations.length === 0 ? (
-            <div className="flex h-72 flex-col items-center justify-center gap-3 px-4 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1.5}
-                    d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                  />
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                </svg>
-              </div>
-              <div>
-                <p className="font-semibold text-slate-800">No destinations found</p>
-                <p className="mt-0.5 text-sm text-slate-500">
-                  {hasActiveFilters
-                    ? 'Try adjusting your search keywords or filter criteria.'
-                    : 'Get started by creating your first luxury travel destination.'}
-                </p>
-              </div>
-              {hasActiveFilters ? (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="mt-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"
-                >
+          </Card>
+        ) : destinations.length === 0 ? (
+          <EmptyState
+            icon={<MapPin className="h-6 w-6" />}
+            title="No destinations found"
+            description={
+              hasActiveFilters
+                ? 'No destinations match the active search or filter selections. Try broadening your criteria.'
+                : 'Get started by creating your first curated luxury destination.'
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="outline" size="md" onClick={handleResetFilters}>
                   Clear filters
-                </button>
+                </Button>
               ) : canCreate ? (
                 <Link
                   to="/destinations/new"
-                  className="mt-2 inline-flex items-center gap-2 rounded-lg bg-[#0B2345] px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-[#123363]"
+                  className={buttonVariants({ variant: 'primary', size: 'md' })}
                 >
-                  <svg className="h-4 w-4 text-[#D4AF37]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
-                  </svg>
-                  Create first destination
+                  <Plus className="h-4 w-4 text-accent" aria-hidden="true" />
+                  <span>Create first destination</span>
                 </Link>
-              ) : null}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/75 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <th scope="col" className="px-6 py-3.5">Destination</th>
-                    <th scope="col" className="px-6 py-3.5">Region & Country</th>
-                    <th scope="col" className="px-6 py-3.5">Slug</th>
-                    <th scope="col" className="px-6 py-3.5">Status</th>
-                    <th scope="col" className="px-6 py-3.5">Featured</th>
-                    <th scope="col" className="px-6 py-3.5">Order</th>
-                    <th scope="col" className="px-6 py-3.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {destinations.map((d) => {
-                    const thumbnail = getDestinationThumbnail(d);
-                    const thumbnailAlt = getDestinationThumbnailAlt(d);
-                    const regionObj = regionMap.get(d.region);
-                    const countryObj = regionObj ? countryMap.get(regionObj.country) : null;
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {/* Desktop & Tablet Landscape Table */}
+            <Card elevation="sm" className="hidden overflow-hidden md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-ivory-border bg-ivory/70">
+                      <th scope="col" className="aurevia-table-header px-5 py-3.5">
+                        Destination
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Region & Country
+                      </th>
+                      <th scope="col" className="aurevia-table-header hidden px-4 py-3.5 xl:table-cell">
+                        Slug
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Status
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Visibility
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5 text-center">
+                        Order
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-5 py-3.5 text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ivory-border text-slate-700">
+                    {destinations.map((d) => {
+                      const thumbnail = getDestinationThumbnail(d);
+                      const thumbnailAlt = getDestinationThumbnailAlt(d);
+                      const regionObj = d.region ? regionMap.get(d.region) : undefined;
+                      const countryObj = regionObj
+                        ? countryMap.get(regionObj.country)
+                        : d.country
+                          ? countryMap.get(d.country)
+                          : null;
 
-                    return (
-                      <tr key={d.id} className="transition-colors hover:bg-slate-50/80">
-                        {/* Destination Identity & Thumbnail */}
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3.5">
-                            {thumbnail ? (
-                              <img
+                      return (
+                        <tr
+                          key={d.id}
+                          className="transition-colors hover:bg-ivory/60"
+                        >
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3.5">
+                              <MediaThumbnail
                                 src={thumbnail}
                                 alt={thumbnailAlt}
-                                className="h-11 w-11 flex-shrink-0 rounded-lg border border-slate-200 object-cover shadow-xs"
-                                onError={(e) => {
-                                  // Fallback to placeholder if image fails to load
-                                  (e.target as HTMLElement).style.display = 'none';
-                                }}
+                                fallbackText={d.name}
                               />
-                            ) : (
-                              <div className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#0B2345] to-[#1a3a69] text-xs font-semibold text-[#D4AF37] shadow-xs">
-                                {d.name.slice(0, 2).toUpperCase()}
+                              <div className="min-w-0 max-w-xs">
+                                <p className="truncate font-semibold text-slate-900">{d.name}</p>
+                                {d.shortDescription && (
+                                  <p className="mt-0.5 line-clamp-1 text-xs text-slate-600">
+                                    {d.shortDescription}
+                                  </p>
+                                )}
                               </div>
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-4">
+                            <p className="font-medium text-slate-900">{regionObj?.name || '—'}</p>
+                            {countryObj && (
+                              <p className="text-xs text-slate-500">{countryObj.name}</p>
                             )}
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-900 line-clamp-1">{d.name}</div>
-                              {d.shortDescription && (
-                                <div className="mt-0.5 line-clamp-1 text-xs text-slate-500">
-                                  {d.shortDescription}
-                                </div>
+                          </td>
+
+                          <td className="hidden px-4 py-4 font-mono text-xs text-slate-500 xl:table-cell">
+                            {d.slug}
+                          </td>
+
+                          <td className="px-4 py-4">
+                            <StatusBadge status={d.status} />
+                          </td>
+
+                          <td className="px-4 py-4">
+                            {d.isFeatured ? (
+                              <FeaturedBadge />
+                            ) : (
+                              <span className="text-xs text-slate-500">Standard</span>
+                            )}
+                          </td>
+
+                          <td className="aurevia-kpi-value px-4 py-4 text-center text-xs text-slate-700">
+                            {d.sortOrder}
+                          </td>
+
+                          <td className="px-5 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                leftIcon={<Eye className="h-3.5 w-3.5" />}
+                                onClick={() => setViewTarget(d)}
+                                aria-label={`View ${d.name}`}
+                              >
+                                View
+                              </Button>
+                              {canUpdate && (
+                                <Button
+                                  id={`edit-destination-${d.id}`}
+                                  variant="outline"
+                                  size="sm"
+                                  leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                                  onClick={() => navigate(`/destinations/${d.id}/edit`)}
+                                >
+                                  Edit
+                                </Button>
+                              )}
+                              {canArchive && d.status !== 'archived' && (
+                                <Button
+                                  id={`archive-destination-${d.id}`}
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                                  leftIcon={<Archive className="h-3.5 w-3.5" />}
+                                  onClick={() => setArchiveTarget(d)}
+                                >
+                                  Archive
+                                </Button>
                               )}
                             </div>
-                          </div>
-                        </td>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
 
-                        {/* Region & Country */}
-                        <td className="px-6 py-4">
-                          <div className="text-sm font-medium text-slate-900">
-                            {regionObj?.name || '—'}
-                          </div>
-                          {countryObj && (
-                            <div className="text-xs text-slate-500">
-                              {countryObj.name}
-                            </div>
-                          )}
-                        </td>
+            {/* Mobile Card Layout */}
+            <div className="space-y-3 md:hidden">
+              {destinations.map((d) => {
+                const thumbnail = getDestinationThumbnail(d);
+                const thumbnailAlt = getDestinationThumbnailAlt(d);
+                const regionObj = d.region ? regionMap.get(d.region) : undefined;
+                const countryObj = regionObj
+                  ? countryMap.get(regionObj.country)
+                  : d.country
+                    ? countryMap.get(d.country)
+                    : null;
 
-                        {/* Slug */}
-                        <td className="px-6 py-4 font-mono text-xs text-slate-500">
-                          {d.slug}
-                        </td>
+                return (
+                  <Card key={d.id} padding="sm" elevation="sm" className="space-y-3">
+                    <div className="flex items-start gap-3">
+                      <MediaThumbnail
+                        src={thumbnail}
+                        alt={thumbnailAlt}
+                        fallbackText={d.name}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <h3 className="font-semibold text-slate-900 break-words">{d.name}</h3>
+                          <StatusBadge status={d.status} />
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-600">
+                          {regionObj?.name || 'Unassigned region'}
+                          {countryObj ? ` · ${countryObj.name}` : ''}
+                        </p>
+                        {d.shortDescription && (
+                          <p className="mt-1.5 line-clamp-2 text-xs text-slate-600">
+                            {d.shortDescription}
+                          </p>
+                        )}
+                      </div>
+                    </div>
 
-                        {/* Status */}
-                        <td className="px-6 py-4">
-                          <Badge variant={STATUS_BADGE_VARIANT[d.status]}>
-                            {STATUS_LABELS[d.status]}
-                          </Badge>
-                        </td>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ivory-border pt-3 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {d.isFeatured && <FeaturedBadge />}
+                        <span className="font-mono">/{d.slug}</span>
+                        <span>· Order #{d.sortOrder}</span>
+                      </div>
 
-                        {/* Featured */}
-                        <td className="px-6 py-4">
-                          {d.isFeatured ? (
-                            <Badge variant="featured">Featured</Badge>
-                          ) : (
-                            <span className="text-xs text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        {/* Sort Order */}
-                        <td className="px-6 py-4 text-xs font-medium text-slate-500">
-                          {d.sortOrder}
-                        </td>
-
-                        {/* Actions */}
-                        <td className="px-6 py-4 text-right">
-                          <div className="flex items-center justify-end gap-3">
-                            {canUpdate && (
-                              <button
-                                id={`edit-destination-${d.id}`}
-                                onClick={() => navigate(`/destinations/${d.id}/edit`)}
-                                className="font-medium text-[#0B2345] hover:text-[#123363] hover:underline"
-                                title="Edit destination"
-                              >
-                                Edit
-                              </button>
-                            )}
-                            {canArchive && d.status !== 'archived' && (
-                              <button
-                                id={`archive-destination-${d.id}`}
-                                onClick={() => setArchiveTarget(d)}
-                                className="font-medium text-rose-600 hover:text-rose-800 hover:underline"
-                                title="Archive destination"
-                              >
-                                Archive
-                              </button>
-                            )}
-                            {!canUpdate && !canArchive && (
-                              <span className="text-xs text-slate-400">View only</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setViewTarget(d)}
+                        >
+                          View
+                        </Button>
+                        {canUpdate && (
+                          <Button
+                            id={`mobile-edit-destination-${d.id}`}
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => navigate(`/destinations/${d.id}/edit`)}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                        {canArchive && d.status !== 'archived' && (
+                          <Button
+                            id={`mobile-archive-destination-${d.id}`}
+                            variant="ghost"
+                            size="sm"
+                            className="text-rose-700 hover:bg-rose-50"
+                            onClick={() => setArchiveTarget(d)}
+                          >
+                            Archive
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
-          )}
-        </div>
-
-        {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
-          <div className="mt-6 flex flex-col items-center justify-between gap-3 sm:flex-row">
-            <p className="text-sm text-slate-600">
-              Showing page <span className="font-semibold text-slate-900">{pagination.page}</span> of{' '}
-              <span className="font-semibold text-slate-900">{pagination.totalPages}</span>{' '}
-              ({pagination.total} destinations total)
-            </p>
-            <div className="flex gap-2">
-              <button
-                id="destinations-prev-page"
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={!pagination.hasPrev}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                ← Previous
-              </button>
-              <button
-                id="destinations-next-page"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={!pagination.hasNext}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                Next →
-              </button>
-            </div>
-          </div>
+          </>
         )}
+
+        <PaginationControls
+          pagination={pagination}
+          itemLabel="destinations"
+          onPageChange={setPage}
+          prevId="destinations-prev-page"
+          nextId="destinations-next-page"
+        />
       </div>
 
-      {/* Archive modal */}
+      {/* Read-only Detail Modal */}
+      <EntityDetailModal
+        isOpen={Boolean(viewTarget)}
+        title={viewTarget?.name ?? 'Destination'}
+        subtitle={viewTarget ? `/${viewTarget.slug}` : undefined}
+        badge={
+          viewTarget ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={viewTarget.status} />
+              {viewTarget.isFeatured && <FeaturedBadge />}
+            </div>
+          ) : undefined
+        }
+        onClose={() => setViewTarget(null)}
+        footerActions={
+          viewTarget && canUpdate ? (
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Pencil className="h-4 w-4" />}
+              onClick={() => {
+                const targetId = viewTarget.id;
+                setViewTarget(null);
+                navigate(`/destinations/${targetId}/edit`);
+              }}
+            >
+              Edit Destination
+            </Button>
+          ) : undefined
+        }
+      >
+        {viewTarget && (
+          <div className="space-y-5 text-sm">
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-ivory-border bg-ivory/60 p-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                  Region & Country
+                </p>
+                <p className="mt-1 font-medium text-slate-900">
+                  {viewRegion?.name || '—'}
+                  {viewCountry ? ` · ${viewCountry.name}` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                  Display Order & Media
+                </p>
+                <p className="mt-1 font-medium text-slate-900">
+                  Order #{viewTarget.sortOrder} · {viewTarget.media?.length ?? 0} asset
+                  {(viewTarget.media?.length ?? 0) === 1 ? '' : 's'}
+                </p>
+              </div>
+              {viewTarget.altitude !== undefined && (
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                    Altitude
+                  </p>
+                  <p className="mt-1 font-medium text-slate-900">{viewTarget.altitude} m</p>
+                </div>
+              )}
+              {viewTarget.bestTimeToVisit && viewTarget.bestTimeToVisit.length > 0 && (
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                    Best Time to Visit
+                  </p>
+                  <p className="mt-1 font-medium text-slate-900">
+                    {viewTarget.bestTimeToVisit.join(', ')}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {viewTarget.shortDescription && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Summary
+                </p>
+                <p className="mt-1 leading-relaxed text-slate-700">{viewTarget.shortDescription}</p>
+              </div>
+            )}
+
+            {viewTarget.description && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Editorial Description
+                </p>
+                <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
+                  {viewTarget.description}
+                </p>
+              </div>
+            )}
+
+            {viewTarget.tags && viewTarget.tags.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Tags
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {viewTarget.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full border border-ivory-border bg-ivory px-2.5 py-0.5 text-xs font-medium text-slate-700"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </EntityDetailModal>
+
       {archiveTarget && (
         <DeleteConfirmModal
           destination={archiveTarget}
@@ -547,6 +722,6 @@ export function DestinationListPage() {
           onCancel={() => setArchiveTarget(null)}
         />
       )}
-    </>
+    </div>
   );
 }

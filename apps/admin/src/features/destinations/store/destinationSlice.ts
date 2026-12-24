@@ -19,8 +19,11 @@ export interface DestinationState {
     hasPrev: boolean;
   } | null;
   isLoading: boolean;
+  isDetailLoading: boolean;
   isSubmitting: boolean;
   error: string | null;
+  detailError: string | null;
+  detailErrorStatus: number | null;
 }
 
 const initialState: DestinationState = {
@@ -30,9 +33,17 @@ const initialState: DestinationState = {
   regions: [],
   pagination: null,
   isLoading: false,
+  isDetailLoading: false,
   isSubmitting: false,
   error: null,
+  detailError: null,
+  detailErrorStatus: null,
 };
+
+interface RejectedDetailError {
+  message: string;
+  status: number | null;
+}
 
 // ─── Async Thunks ──────────────────────────────────────────
 
@@ -48,14 +59,23 @@ export const fetchDestinations = createAsyncThunk(
   },
 );
 
-export const fetchDestinationById = createAsyncThunk(
+export const fetchDestinationById = createAsyncThunk<
+  IDestination,
+  string,
+  { rejectValue: RejectedDetailError }
+>(
   'destinations/fetchById',
   async (id: string, { rejectWithValue }) => {
     try {
       return await destinationApi.getDestinationByIdAdmin(id);
     } catch (error: unknown) {
-      const err = error as { response?: { data?: { error?: { message?: string } } } };
-      return rejectWithValue(err.response?.data?.error?.message || 'Failed to load destination');
+      const err = error as {
+        response?: { status?: number; data?: { error?: { message?: string } } };
+      };
+      return rejectWithValue({
+        message: err.response?.data?.error?.message || 'Failed to load destination',
+        status: err.response?.status ?? null,
+      });
     }
   },
 );
@@ -129,9 +149,13 @@ const destinationSlice = createSlice({
   reducers: {
     clearError(state) {
       state.error = null;
+      state.detailError = null;
+      state.detailErrorStatus = null;
     },
     clearSelected(state) {
       state.selectedDestination = null;
+      state.detailError = null;
+      state.detailErrorStatus = null;
     },
     setSelectedDestination(state, action: PayloadAction<IDestination | null>) {
       state.selectedDestination = action.payload;
@@ -157,16 +181,26 @@ const destinationSlice = createSlice({
     // fetchDestinationById
     builder
       .addCase(fetchDestinationById.pending, (state) => {
+        state.isDetailLoading = true;
         state.isLoading = true;
-        state.error = null;
+        state.detailError = null;
+        state.detailErrorStatus = null;
       })
       .addCase(fetchDestinationById.fulfilled, (state, action) => {
+        state.isDetailLoading = false;
         state.isLoading = false;
         state.selectedDestination = action.payload;
+        state.detailError = null;
+        state.detailErrorStatus = null;
       })
       .addCase(fetchDestinationById.rejected, (state, action) => {
+        state.isDetailLoading = false;
         state.isLoading = false;
-        state.error = action.payload as string;
+        state.selectedDestination = null;
+        const msg = action.payload?.message ?? 'Failed to load destination';
+        state.detailError = msg;
+        state.detailErrorStatus = action.payload?.status ?? null;
+        state.error = msg;
       });
 
     // createDestination

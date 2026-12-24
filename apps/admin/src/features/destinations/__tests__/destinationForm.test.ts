@@ -6,6 +6,7 @@ describe('Destination Form Schema & Business Logic', () => {
     const validPayload = {
       name: 'Auli',
       slug: 'auli',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       shortDescription: 'A mountain destination known for Himalayan views, winter landscapes, and outdoor experiences.',
       description: 'Perched in the Garhwal Himalayas of Uttarakhand, Auli is a premier mountain haven.',
@@ -31,10 +32,34 @@ describe('Destination Form Schema & Business Logic', () => {
   it('rejects an empty destination name', () => {
     const invalid = {
       name: '',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
     };
     const result = createDestinationSchema.safeParse(invalid);
     expect(result.success).toBe(false);
+  });
+
+  it('rejects missing or empty countryId and allows subdivision-free countryId without regionId', () => {
+    expect(
+      createDestinationSchema.safeParse({
+        name: 'Auli',
+        regionId: '6acdc79ed82019fc776a9375',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createDestinationSchema.safeParse({
+        name: 'Auli',
+        countryId: '   ',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      createDestinationSchema.safeParse({
+        name: 'Marina Bay',
+        countryId: '6acdc79ed82019fc776a9379',
+      }).success,
+    ).toBe(true);
   });
 
   it('rejects slugs with uppercase characters or spaces', () => {
@@ -49,6 +74,7 @@ describe('Destination Form Schema & Business Logic', () => {
     const tooLong = 'A'.repeat(301);
     const result = createDestinationSchema.safeParse({
       name: 'Test Destination',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       shortDescription: tooLong,
     });
@@ -58,24 +84,28 @@ describe('Destination Form Schema & Business Logic', () => {
   it('enforces status enum to draft, published, or archived', () => {
     expect(createDestinationSchema.safeParse({
       name: 'Valid Name',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       status: 'draft',
     }).success).toBe(true);
 
     expect(createDestinationSchema.safeParse({
       name: 'Valid Name',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       status: 'published',
     }).success).toBe(true);
 
     expect(createDestinationSchema.safeParse({
       name: 'Valid Name',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       status: 'archived',
     }).success).toBe(true);
 
     expect(createDestinationSchema.safeParse({
       name: 'Valid Name',
+      countryId: '6acdc79ed82019fc776a9370',
       regionId: '6acdc79ed82019fc776a9375',
       status: 'pending',
     }).success).toBe(false);

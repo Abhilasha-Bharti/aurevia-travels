@@ -1,284 +1,723 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
-import type { AppDispatch, RootState } from '../../../store';
 import {
-  fetchHotels,
+  Archive,
+  BedDouble,
+  Building2,
+  Eye,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Star,
+} from 'lucide-react';
+import {
+  Permission,
+  type DestinationStatusValue,
+  type IHotel,
+} from '@aurevia/shared-types';
+import type { AppDispatch, RootState } from '@/store';
+import {
   archiveHotel,
   clearError,
+  fetchHotels,
 } from '@/features/hotels/store/hotelSlice';
-import { Badge } from '../../../components/ui/Badge';
+import { fetchDestinations } from '@/features/destinations/store/destinationSlice';
+import { hasPermission } from '@/lib/permissions';
+import { Badge, Button, Card, Input, Select, Skeleton } from '@/components/ui';
+import { buttonVariants } from '@/components/ui/button-styles';
+import {
+  EmptyState,
+  EntityDetailModal,
+  ErrorState,
+  MediaThumbnail,
+  ModulePageHeader,
+  PaginationControls,
+  StatusBadge,
+} from '@/components/shared';
 import { DeleteConfirmModal } from '../components/DeleteConfirmModal';
-import type { IHotel, DestinationStatusValue } from '@aurevia/shared-types';
 
-const STATUS_LABELS: Record<DestinationStatusValue, string> = {
-  draft: 'Draft',
-  published: 'Published',
-  archived: 'Archived',
-};
+type HotelSortOption = 'name:asc' | 'category:desc' | 'createdAt:desc' | 'createdAt:asc';
 
-const STATUS_BADGE_VARIANT: Record<DestinationStatusValue, 'draft' | 'published' | 'archived'> = {
-  draft: 'draft',
-  published: 'published',
-  archived: 'archived',
-};
+function getHotelThumbnail(hotel: IHotel): string | undefined {
+  const primary = hotel.media?.find((m) => m.isPrimary);
+  return primary?.url ?? hotel.media?.[0]?.url;
+}
+
+function formatDateShort(iso?: string): string {
+  if (!iso) return '—';
+  try {
+    return new Date(iso).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  } catch {
+    return iso;
+  }
+}
 
 /**
  * Admin Hotel List Page
  *
- * Features:
- * - Paginated list of all hotels (all statuses)
- * - Search by name / description
- * - Filter by status
- * - Archive (soft-delete) with confirmation modal
- * - Link to create / edit forms
- * - Loading, empty, and error states
+ * Manages luxury accommodations with real destination associations,
+ * star-category & status filtering, sorting, responsive desktop table & mobile cards,
+ * permission-gated actions (view, edit, rooms, archive), and loading/error states.
  */
 export function HotelListPage() {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
+
+  const user = useSelector((state: RootState) => state.auth.user);
   const { hotels, pagination, isLoading, error } = useSelector(
     (state: RootState) => state.hotels,
   );
+  const { destinations } = useSelector((state: RootState) => state.destinations);
+
+  const canCreate = hasPermission(user, Permission.ACCOMMODATIONS_CREATE);
+  const canUpdate = hasPermission(user, Permission.ACCOMMODATIONS_UPDATE);
+  const canDelete = hasPermission(user, Permission.ACCOMMODATIONS_DELETE);
+  const canReadRooms = hasPermission(user, Permission.ROOMS_READ);
 
   const [search, setSearch] = useState('');
+  const [destinationFilter, setDestinationFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<DestinationStatusValue | ''>('');
+  const [sortOption, setSortOption] = useState<HotelSortOption>('name:asc');
   const [page, setPage] = useState(1);
+
+  const [viewTarget, setViewTarget] = useState<IHotel | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<IHotel | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
   const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevSearchRef = useRef(search);
 
-  // Load hotels on mount and when filters change
+  useEffect(() => {
+    if (hasPermission(user, Permission.DESTINATIONS_READ)) {
+      dispatch(fetchDestinations({ limit: 100 }));
+    }
+  }, [dispatch, user]);
+
+  const destinationMap = useMemo(
+    () => new Map(destinations.map((d) => [d.id, d])),
+    [destinations],
+  );
+
+  const [sortBy, sortOrder] = sortOption.split(':') as [
+    'name' | 'category' | 'createdAt',
+    'asc' | 'desc',
+  ];
+
+  const loadHotels = useCallback(() => {
+    dispatch(
+      fetchHotels({
+        page,
+        limit: 20,
+        search: search.trim() || undefined,
+        destinationId: destinationFilter || undefined,
+        category: categoryFilter ? Number(categoryFilter) : undefined,
+        status: statusFilter || undefined,
+        sortBy,
+        sortOrder,
+      }),
+    );
+  }, [
+    dispatch,
+    page,
+    search,
+    destinationFilter,
+    categoryFilter,
+    statusFilter,
+    sortBy,
+    sortOrder,
+  ]);
+
   useEffect(() => {
     if (searchTimeout.current) clearTimeout(searchTimeout.current);
-    searchTimeout.current = setTimeout(() => {
-      dispatch(
-        fetchHotels({
-          page,
-          limit: 20,
-          search: search || undefined,
-          status: statusFilter || undefined,
-        }),
-      );
-    }, 300);
+    const searchChanged = prevSearchRef.current !== search;
+    prevSearchRef.current = search;
+
+    if (searchChanged) {
+      searchTimeout.current = setTimeout(() => {
+        loadHotels();
+      }, 250);
+    } else {
+      loadHotels();
+    }
+
     return () => {
       if (searchTimeout.current) clearTimeout(searchTimeout.current);
     };
-  }, [dispatch, page, search, statusFilter]);
+  }, [loadHotels, search]);
 
-  function handleSearch(e: React.ChangeEvent<HTMLInputElement>) {
-    setSearch(e.target.value);
-    setPage(1);
-  }
-
-  function handleStatusFilter(e: React.ChangeEvent<HTMLSelectElement>) {
-    setStatusFilter(e.target.value as DestinationStatusValue | '');
+  function handleResetFilters() {
+    setSearch('');
+    setDestinationFilter('');
+    setCategoryFilter('');
+    setStatusFilter('');
+    setSortOption('name:asc');
     setPage(1);
   }
 
   async function handleArchiveConfirm() {
-    if (!archiveTarget) return;
+    if (!archiveTarget || isArchiving) return;
     setIsArchiving(true);
     await dispatch(archiveHotel(archiveTarget.id));
     setIsArchiving(false);
     setArchiveTarget(null);
   }
 
-  return (
-    <>
-      {/* Header */}
-      <div className="border-b border-gray-200 bg-white">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Hotels</h1>
-              {pagination && (
-                <p className="mt-1 text-sm text-gray-500">
-                  {pagination.total} hotel{pagination.total !== 1 ? 's' : ''} total
-                </p>
-              )}
-            </div>
-            <Link
-              to="/hotels/new"
-              id="create-hotel-btn"
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-indigo-700"
-            >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              New Hotel
-            </Link>
-          </div>
-        </div>
-      </div>
+  const hasActiveFilters = Boolean(
+    search || destinationFilter || categoryFilter || statusFilter,
+  );
 
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        {/* Error banner */}
-        {error && (
-          <div className="mb-6 flex items-center justify-between rounded-lg border border-red-200 bg-red-50 px-4 py-3">
-            <p className="text-sm text-red-700">{error}</p>
-            <button
-              onClick={() => dispatch(clearError())}
-              className="text-red-500 hover:text-red-700"
-            >
-              ✕
-            </button>
+  return (
+    <div className="min-h-full pb-12">
+      <ModulePageHeader
+        eyebrow="Travel Inventory"
+        title="Hotels"
+        description="Manage curated properties, destination links, star categories, galleries, and room catalogs."
+        countLabel={pagination ? `${pagination.total} total` : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {canReadRooms && (
+              <Link
+                to="/rooms"
+                className={buttonVariants({ variant: 'outline', size: 'lg' })}
+              >
+                <BedDouble className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>Rooms Directory</span>
+              </Link>
+            )}
+            {canCreate && (
+              <Link
+                to="/hotels/new"
+                id="create-hotel-btn"
+                className={buttonVariants({ variant: 'primary', size: 'lg' })}
+              >
+                <Plus className="h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                <span>Add Hotel</span>
+              </Link>
+            )}
           </div>
+        }
+      />
+
+      <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        {error && (
+          <ErrorState
+            title="Could not load hotels"
+            message={error}
+            onRetry={loadHotels}
+            onDismiss={() => dispatch(clearError())}
+          />
         )}
 
-        {/* Filters */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row">
-          <div className="relative flex-1">
-            <svg
-              className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-              fill="none" viewBox="0 0 24 24" stroke="currentColor"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+        {/* Search & Filters */}
+        <Card padding="sm" elevation="sm">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="sm:col-span-2">
+              <Input
+                id="hotel-search-input"
+                type="search"
+                aria-label="Search hotels"
+                placeholder="Search hotels by name…"
+                leftAddon={<Search className="h-4 w-4" />}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
               />
-            </svg>
-            <input
-              id="hotel-search-input"
-              type="text"
-              placeholder="Search hotels…"
-              value={search}
-              onChange={handleSearch}
-              className="w-full rounded-lg border border-gray-300 bg-white py-2.5 pl-10 pr-4 text-sm text-gray-900 placeholder-gray-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            </div>
+
+            <Select
+              id="hotel-destination-filter"
+              aria-label="Filter by destination"
+              value={destinationFilter}
+              onChange={(e) => {
+                setDestinationFilter(e.target.value);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'All Destinations' },
+                ...destinations.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+            />
+
+            <Select
+              id="hotel-category-filter"
+              aria-label="Filter by star category"
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'All Categories' },
+                { value: '5', label: '5 Star' },
+                { value: '4', label: '4 Star' },
+                { value: '3', label: '3 Star' },
+                { value: '2', label: '2 Star' },
+                { value: '1', label: '1 Star' },
+              ]}
+            />
+
+            <Select
+              id="hotel-status-filter"
+              aria-label="Filter by status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as DestinationStatusValue | '');
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'All Statuses' },
+                { value: 'draft', label: 'Draft' },
+                { value: 'published', label: 'Published' },
+                { value: 'archived', label: 'Archived' },
+              ]}
             />
           </div>
-          <select
-            id="hotel-status-filter"
-            value={statusFilter}
-            onChange={handleStatusFilter}
-            className="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-700 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-          >
-            <option value="">All statuses</option>
-            <option value="draft">Draft</option>
-            <option value="published">Published</option>
-            <option value="archived">Archived</option>
-          </select>
-        </div>
 
-        {/* Table */}
-        <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          {isLoading ? (
-            <div className="flex h-64 items-center justify-center">
-              <div className="h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-border pt-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="hotel-sort-filter" className="text-xs font-medium text-slate-600">
+                Sort by
+              </label>
+              <select
+                id="hotel-sort-filter"
+                value={sortOption}
+                onChange={(e) => {
+                  setSortOption(e.target.value as HotelSortOption);
+                  setPage(1);
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+              >
+                <option value="name:asc">Name (A–Z)</option>
+                <option value="category:desc">Category (Highest First)</option>
+                <option value="createdAt:desc">Newest First</option>
+                <option value="createdAt:asc">Oldest First</option>
+              </select>
             </div>
-          ) : hotels.length === 0 ? (
-            <div className="flex h-64 flex-col items-center justify-center gap-3 text-center">
-              <svg className="h-12 w-12 text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-              <div>
-                <p className="font-medium text-gray-700">No hotels found</p>
-                <p className="text-sm text-gray-400">
-                  {search || statusFilter
-                    ? 'Try adjusting your search or filter.'
-                    : 'Get started by creating your first hotel.'}
-                </p>
-              </div>
-              {!search && !statusFilter && (
+
+            {hasActiveFilters && (
+              <Button
+                variant="ghost"
+                size="sm"
+                leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={handleResetFilters}
+              >
+                Reset filters
+              </Button>
+            )}
+          </div>
+        </Card>
+
+        {isLoading ? (
+          <Card elevation="sm" padding="none" className="overflow-hidden">
+            <div role="status" aria-label="Loading hotels" className="divide-y divide-ivory-border">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
+                  <div className="flex items-center gap-3.5">
+                    <Skeleton className="h-12 w-12 rounded-lg" />
+                    <div className="space-y-2">
+                      <Skeleton className="h-4 w-44" />
+                      <Skeleton className="h-3 w-52" />
+                    </div>
+                  </div>
+                  <div className="hidden items-center gap-4 sm:flex">
+                    <Skeleton className="h-5 w-20 rounded-full" />
+                    <Skeleton className="h-8 w-20 rounded-md" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        ) : hotels.length === 0 ? (
+          <EmptyState
+            icon={<Building2 className="h-6 w-6" />}
+            title="No hotels found"
+            description={
+              hasActiveFilters
+                ? 'No hotels match your current search or filter settings.'
+                : 'Get started by adding your first partner hotel to a destination.'
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="outline" size="md" onClick={handleResetFilters}>
+                  Clear filters
+                </Button>
+              ) : canCreate ? (
                 <Link
                   to="/hotels/new"
-                  className="mt-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+                  className={buttonVariants({ variant: 'primary', size: 'md' })}
                 >
-                  Create first hotel
+                  <Plus className="h-4 w-4 text-accent" aria-hidden="true" />
+                  <span>Create first hotel</span>
                 </Link>
-              )}
-            </div>
-          ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-gray-100 bg-gray-50">
-                  <th className="px-6 py-3 text-left font-medium text-gray-500">Name</th>
-                  <th className="px-6 py-3 text-left font-medium text-gray-500">Slug</th>
-                  <th className="px-6 py-3 text-left font-medium text-gray-500">Status</th>
-                  <th className="px-6 py-3 text-left font-medium text-gray-500">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                {hotels.map((d: any) => (
-                  <tr key={d.id} className="transition hover:bg-gray-50">
-                    <td className="px-6 py-4">
-                      <div className="font-medium text-gray-900">{d.name}</div>
-                      {d.shortDescription && (
-                        <div className="mt-0.5 line-clamp-1 text-xs text-gray-400">
-                          {d.shortDescription}
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <Card elevation="sm" className="hidden overflow-hidden md:block">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-ivory-border bg-ivory/70">
+                      <th scope="col" className="aurevia-table-header px-5 py-3.5">
+                        Hotel
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Destination &amp; Address
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Category
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-4 py-3.5">
+                        Status
+                      </th>
+                      <th scope="col" className="aurevia-table-header hidden px-4 py-3.5 xl:table-cell">
+                        Created
+                      </th>
+                      <th scope="col" className="aurevia-table-header px-5 py-3.5 text-right">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ivory-border text-slate-700">
+                    {hotels.map((hotel) => {
+                      const destination = destinationMap.get(hotel.destinationId);
+                      const thumbnail = getHotelThumbnail(hotel);
+
+                      return (
+                        <tr key={hotel.id} className="transition-colors hover:bg-ivory/60">
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-3.5">
+                              <MediaThumbnail
+                                src={thumbnail}
+                                alt={`${hotel.name} cover image`}
+                                fallbackText={hotel.name}
+                              />
+                              <div className="min-w-0 max-w-xs">
+                                <p className="truncate font-semibold text-slate-900">{hotel.name}</p>
+                                <p className="mt-0.5 truncate font-mono text-xs text-slate-500">
+                                  /{hotel.slug}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-4">
+                            <p className="font-medium text-slate-900">
+                              {destination?.name ?? 'Destination linked'}
+                            </p>
+                            {hotel.address && (
+                              <p className="mt-0.5 line-clamp-1 max-w-xs text-xs text-slate-500">
+                                {hotel.address}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-4">
+                            {hotel.category ? (
+                              <Badge
+                                variant="brand"
+                                icon={<Star className="h-3 w-3 text-accent-text" aria-hidden="true" />}
+                              >
+                                {hotel.category} Star
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-slate-500">—</span>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-4">
+                            <StatusBadge status={hotel.status} />
+                          </td>
+
+                          <td className="hidden px-4 py-4 text-xs text-slate-600 xl:table-cell">
+                            {formatDateShort(hotel.createdAt)}
+                          </td>
+
+                          <td className="px-5 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                leftIcon={<Eye className="h-3.5 w-3.5" />}
+                                onClick={() => setViewTarget(hotel)}
+                                aria-label={`View ${hotel.name}`}
+                              >
+                                View
+                              </Button>
+                              {canReadRooms && (
+                                <Link
+                                  to={`/hotels/${hotel.id}/rooms`}
+                                  className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                                >
+                                  <BedDouble className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                  <span>Rooms</span>
+                                </Link>
+                              )}
+                              {canUpdate && (
+                                <Button
+                                  id={`edit-hotel-${hotel.id}`}
+                                  variant="outline"
+                                  size="sm"
+                                  leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                                  onClick={() => navigate(`/hotels/${hotel.id}/edit`)}
+                                >
+                                  Edit
+                                </Button>
+                              )}
+                              {canDelete && hotel.status !== 'archived' && (
+                                <Button
+                                  id={`archive-hotel-${hotel.id}`}
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                                  leftIcon={<Archive className="h-3.5 w-3.5" />}
+                                  onClick={() => setArchiveTarget(hotel)}
+                                >
+                                  Archive
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+
+            {/* Mobile Card List */}
+            <div className="space-y-3 md:hidden">
+              {hotels.map((hotel) => {
+                const destination = destinationMap.get(hotel.destinationId);
+                const thumbnail = getHotelThumbnail(hotel);
+
+                return (
+                  <Card key={hotel.id} padding="sm" elevation="sm" className="space-y-3">
+                    <div className="flex items-start gap-3">
+                      <MediaThumbnail
+                        src={thumbnail}
+                        alt={`${hotel.name} cover image`}
+                        fallbackText={hotel.name}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <h3 className="font-semibold text-slate-900 break-words">{hotel.name}</h3>
+                          <StatusBadge status={hotel.status} />
                         </div>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 font-mono text-xs text-gray-500">{d.slug}</td>
-                    <td className="px-6 py-4">
-                      <Badge variant={STATUS_BADGE_VARIANT[d.status as DestinationStatusValue]}>
-                        {STATUS_LABELS[d.status as DestinationStatusValue]}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4">
-                      {/* No featured flag for hotel currently */}
-                    </td>
-                    <td className="px-6 py-4 text-gray-500">{d.createdAt ? new Date(d.createdAt).toLocaleDateString() : '-'}</td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-end gap-3">
-                        <button
-                          id={`edit-hotel-${d.id}`}
-                          onClick={() => navigate(`/hotels/${d.id}/edit`)}
-                          className="text-indigo-600 hover:text-indigo-800"
-                          title="Edit"
-                        >
-                          Edit
-                        </button>
-                        {d.status !== 'archived' && (
-                          <button
-                           id={`archive-hotel-${d.id}`}
-                           onClick={() => setArchiveTarget(d)}
-                           className="text-red-500 hover:text-red-700"
-                           title="Archive"
-                          >
-                           Archive
-                          </button>
+                        <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-600">
+                          <MapPin className="h-3 w-3 shrink-0 text-accent-text" aria-hidden="true" />
+                          <span className="truncate">
+                            {destination?.name ?? 'Destination linked'}
+                          </span>
+                        </p>
+                        {hotel.address && (
+                          <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                            {hotel.address}
+                          </p>
                         )}
                       </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+                    </div>
 
-        {/* Pagination */}
-        {pagination && pagination.totalPages > 1 && (
-          <div className="mt-6 flex items-center justify-between">
-            <p className="text-sm text-gray-500">
-              Page {pagination.page} of {pagination.totalPages} ({pagination.total} total)
-            </p>
-            <div className="flex gap-2">
-              <button
-                id="hotels-prev-page"
-                onClick={() => setPage((p) => p - 1)}
-                disabled={!pagination.hasPrev}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 transition hover:bg-gray-50 disabled:opacity-40"
-              >
-                ← Previous
-              </button>
-              <button
-                id="hotels-next-page"
-                onClick={() => setPage((p) => p + 1)}
-                disabled={!pagination.hasNext}
-                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 transition hover:bg-gray-50 disabled:opacity-40"
-              >
-                Next →
-              </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-ivory-border pt-3 text-xs text-slate-500">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hotel.category && (
+                          <Badge
+                            variant="brand"
+                            icon={<Star className="h-3 w-3 text-accent-text" aria-hidden="true" />}
+                          >
+                            {hotel.category} Star
+                          </Badge>
+                        )}
+                        <span className="font-mono">/{hotel.slug}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button variant="outline" size="sm" onClick={() => setViewTarget(hotel)}>
+                          View
+                        </Button>
+                        {canReadRooms && (
+                          <Link
+                            to={`/hotels/${hotel.id}/rooms`}
+                            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+                          >
+                            Rooms
+                          </Link>
+                        )}
+                        {canUpdate && (
+                          <Button
+                            id={`mobile-edit-hotel-${hotel.id}`}
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => navigate(`/hotels/${hotel.id}/edit`)}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                        {canDelete && hotel.status !== 'archived' && (
+                          <Button
+                            id={`mobile-archive-hotel-${hotel.id}`}
+                            variant="ghost"
+                            size="sm"
+                            className="text-rose-700 hover:bg-rose-50"
+                            onClick={() => setArchiveTarget(hotel)}
+                          >
+                            Archive
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
-          </div>
+          </>
         )}
+
+        <PaginationControls
+          pagination={pagination}
+          itemLabel="hotels"
+          onPageChange={setPage}
+          prevId="hotels-prev-page"
+          nextId="hotels-next-page"
+        />
       </div>
 
-      {/* Archive modal */}
+      {/* Read-only Detail Modal */}
+      <EntityDetailModal
+        isOpen={Boolean(viewTarget)}
+        title={viewTarget?.name ?? 'Hotel'}
+        subtitle={viewTarget ? `/${viewTarget.slug}` : undefined}
+        badge={
+          viewTarget ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={viewTarget.status} />
+              {viewTarget.category && (
+                <Badge
+                  variant="brand"
+                  icon={<Star className="h-3 w-3 text-accent-text" aria-hidden="true" />}
+                >
+                  {viewTarget.category} Star
+                </Badge>
+              )}
+            </div>
+          ) : undefined
+        }
+        onClose={() => setViewTarget(null)}
+        footerActions={
+          viewTarget ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {canReadRooms && (
+                <Link
+                  to={`/hotels/${viewTarget.id}/rooms`}
+                  onClick={() => setViewTarget(null)}
+                  className={buttonVariants({ variant: 'outline', size: 'md' })}
+                >
+                  <BedDouble className="h-4 w-4" aria-hidden="true" />
+                  <span>Manage Rooms</span>
+                </Link>
+              )}
+              {canUpdate && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  leftIcon={<Pencil className="h-4 w-4" />}
+                  onClick={() => {
+                    const targetId = viewTarget.id;
+                    setViewTarget(null);
+                    navigate(`/hotels/${targetId}/edit`);
+                  }}
+                >
+                  Edit Hotel
+                </Button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        {viewTarget && (
+          <div className="space-y-5 text-sm">
+            <div className="grid grid-cols-1 gap-4 rounded-xl border border-ivory-border bg-ivory/60 p-4 sm:grid-cols-2">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                  Destination
+                </p>
+                <p className="mt-1 font-medium text-slate-900">
+                  {destinationMap.get(viewTarget.destinationId)?.name ?? viewTarget.destinationId}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                  Media Assets
+                </p>
+                <p className="mt-1 font-medium text-slate-900">
+                  {viewTarget.media?.length ?? 0} uploaded photo
+                  {(viewTarget.media?.length ?? 0) === 1 ? '' : 's'}
+                </p>
+              </div>
+              {viewTarget.address && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                    Address
+                  </p>
+                  <p className="mt-1 text-slate-800">{viewTarget.address}</p>
+                </div>
+              )}
+              {viewTarget.location && (
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
+                    Coordinates
+                  </p>
+                  <p className="mt-1 font-mono text-xs text-slate-700">
+                    {viewTarget.location.latitude}, {viewTarget.location.longitude}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {viewTarget.description && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Description
+                </p>
+                <p className="mt-1 whitespace-pre-line leading-relaxed text-slate-700">
+                  {viewTarget.description}
+                </p>
+              </div>
+            )}
+
+            {viewTarget.amenities && viewTarget.amenities.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Amenities
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {viewTarget.amenities.map((amenity) => (
+                    <span
+                      key={amenity}
+                      className="rounded-full border border-ivory-border bg-ivory px-2.5 py-0.5 text-xs font-medium text-slate-700"
+                    >
+                      {amenity}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </EntityDetailModal>
+
       {archiveTarget && (
         <DeleteConfirmModal
           hotel={archiveTarget}
@@ -288,6 +727,6 @@ export function HotelListPage() {
           onCancel={() => setArchiveTarget(null)}
         />
       )}
-    </>
+    </div>
   );
 }
