@@ -1,10 +1,12 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { apiClient } from '../api-client';
+import { apiClient, isAuthNoRetryRequest, resetUnauthorizedNotification } from '../api-client';
 import { store } from '@/store';
 
 describe('Client API Client Configuration & 401 Interceptors', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetUnauthorizedNotification();
   });
 
   it('configures X-Requested-With header as XMLHttpRequest by default', () => {
@@ -129,5 +131,91 @@ describe('Client API Client Configuration & 401 Interceptors', () => {
 
     const handler = (apiClient.interceptors.response as any).handlers[0].rejected;
     await expect(handler(error500)).rejects.toEqual(error500);
+  });
+
+  it('7. 403 Forbidden permission error: passes through without refresh or auth:unauthorized event (AUTH-L01)', async () => {
+    const dispatchSpy = vi.spyOn(store, 'dispatch');
+    const eventSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const error403 = {
+      config: { url: '/users', headers: { Authorization: 'Bearer valid-token' } },
+      response: { status: 403, data: { error: { code: 'AUTHORIZATION_ERROR' } } },
+    };
+
+    const handler = (apiClient.interceptors.response as any).handlers[0].rejected;
+    await expect(handler(error403)).rejects.toEqual(error403);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(eventSpy).not.toHaveBeenCalled();
+
+    dispatchSpy.mockRestore();
+    eventSpy.mockRestore();
+  });
+
+  it('8. Protected /auth/me IS eligible for 401 refresh retry while client/legacy auth routes remain excluded (AUTH-L01)', () => {
+    expect(isAuthNoRetryRequest('/auth/me')).toBe(false);
+    expect(isAuthNoRetryRequest('/auth/login')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/client/login')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/register')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/client/register')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/refresh')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/client/refresh')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/logout')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/client/logout')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/forgot-password')).toBe(true);
+    expect(isAuthNoRetryRequest('/auth/reset-password?token=abc')).toBe(true);
+  });
+
+  it('9. Failed refresh emits auth:unauthorized event once without spamming duplicate events (AUTH-L01)', async () => {
+    const getStateSpy = vi.spyOn(store, 'getState').mockReturnValue({
+      auth: { accessToken: 'expired-token', isAuthenticated: true, user: null, isLoading: false, error: null },
+    } as any);
+    const mockUnwrap = vi.fn().mockRejectedValue(new Error('Refresh expired'));
+    const dispatchSpy = vi.spyOn(store, 'dispatch').mockReturnValue({ unwrap: mockUnwrap } as any);
+    const eventSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const protectedError1 = {
+      config: { url: '/auth/me', headers: { Authorization: 'Bearer expired-token' } },
+      response: { status: 401 },
+    };
+    const protectedError2 = {
+      config: { url: '/auth/me', headers: { Authorization: 'Bearer expired-token' } },
+      response: { status: 401 },
+    };
+
+    const handler = (apiClient.interceptors.response as any).handlers[0].rejected;
+    await expect(handler(protectedError1)).rejects.toEqual(protectedError1);
+    await expect(handler(protectedError2)).rejects.toEqual(protectedError2);
+
+    const unauthorizedCalls = eventSpy.mock.calls.filter(
+      ([evt]) => evt instanceof Event && evt.type === 'auth:unauthorized',
+    );
+    expect(unauthorizedCalls).toHaveLength(1);
+
+    getStateSpy.mockRestore();
+    dispatchSpy.mockRestore();
+    eventSpy.mockRestore();
+  });
+
+  it('10. Skips automatic refresh & auth:unauthorized when _skipAuthRefresh is set on /auth/me (Phase 4E)', async () => {
+    const dispatchSpy = vi.spyOn(store, 'dispatch');
+    const eventSpy = vi.spyOn(window, 'dispatchEvent');
+
+    const initMeError = {
+      config: {
+        url: '/auth/me',
+        headers: { Authorization: 'Bearer refreshed-jwt' },
+        _skipAuthRefresh: true,
+      },
+      response: { status: 401 },
+    };
+
+    const handler = (apiClient.interceptors.response as any).handlers[0].rejected;
+    await expect(handler(initMeError)).rejects.toEqual(initMeError);
+
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(eventSpy).not.toHaveBeenCalled();
+
+    dispatchSpy.mockRestore();
+    eventSpy.mockRestore();
   });
 });

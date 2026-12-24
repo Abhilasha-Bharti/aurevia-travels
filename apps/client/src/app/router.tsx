@@ -1,8 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import { RootLayout } from '@/components/layouts/RootLayout';
 import { AuthLayout } from '@/components/layouts/AuthLayout';
 import { PageLoader } from '@/components/ui/LoadingState';
+import { ClientPublicAuthRoute } from '@/app/RouteGuards';
+import { clearAuth, initAuth } from '@/features/auth/store/authSlice';
+import type { AppDispatch } from '@/store';
 
 // ── Route-Level Code Splitting ──────────────────────────────────────
 const HomePage = lazy(() =>
@@ -29,6 +33,16 @@ const LoginPage = lazy(() =>
 const RegisterPage = lazy(() =>
   import('@/features/auth/pages/RegisterPage').then((m) => ({ default: m.RegisterPage })),
 );
+const ForgotPasswordPage = lazy(() =>
+  import('@/features/auth/pages/ForgotPasswordPage').then((m) => ({
+    default: m.ForgotPasswordPage,
+  })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('@/features/auth/pages/ResetPasswordPage').then((m) => ({
+    default: m.ResetPasswordPage,
+  })),
+);
 
 function LazyRoute({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<PageLoader />}>{children}</Suspense>;
@@ -42,24 +56,65 @@ function LazyRoute({ children }: { children: React.ReactNode }) {
  * - /*         → RootLayout (nav, footer, main content)
  */
 export function AppRouter() {
+  const dispatch = useDispatch<AppDispatch>();
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      dispatch(initAuth());
+    }
+
+    const handleUnauthorized = () => {
+      dispatch(clearAuth());
+    };
+
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => {
+      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+    };
+  }, [dispatch]);
+
   return (
     <BrowserRouter>
       <Routes>
-        {/* Auth routes (public, no main navigation) */}
+        {/* Auth routes (guest-only; redirects authenticated sessions once initialized) */}
+        <Route element={<ClientPublicAuthRoute />}>
+          <Route element={<AuthLayout />}>
+            <Route
+              path="/auth/login"
+              element={
+                <LazyRoute>
+                  <LoginPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/auth/register"
+              element={
+                <LazyRoute>
+                  <RegisterPage />
+                </LazyRoute>
+              }
+            />
+            <Route
+              path="/auth/forgot-password"
+              element={
+                <LazyRoute>
+                  <ForgotPasswordPage />
+                </LazyRoute>
+              }
+            />
+          </Route>
+        </Route>
+
+        {/* Password reset route renders under AuthLayout so reset links stay accessible */}
         <Route element={<AuthLayout />}>
           <Route
-            path="/auth/login"
+            path="/auth/reset-password"
             element={
               <LazyRoute>
-                <LoginPage />
-              </LazyRoute>
-            }
-          />
-          <Route
-            path="/auth/register"
-            element={
-              <LazyRoute>
-                <RegisterPage />
+                <ResetPasswordPage />
               </LazyRoute>
             }
           />

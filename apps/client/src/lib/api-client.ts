@@ -2,13 +2,21 @@ import axios from 'axios';
 import { store } from '@/store';
 import { refreshAccessToken } from '@/features/auth/store/authSlice';
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    _retry?: boolean;
+    _skipAuthRefresh?: boolean;
+  }
+}
+
 /**
  * Axios instance configured for the Aurevia API.
  *
  * Features:
- * - Auto-attaches Authorization header from Redux store
- * - Auto-refreshes access token on 401 responses
- * - Sends credentials (cookies) for refresh token
+ * - Auto-attaches Authorization header from Redux store (in memory only)
+ * - Auto-refreshes expired access tokens on 401 responses (single-flight queue)
+ * - Sends HttpOnly refresh cookies via withCredentials and anti-CSRF header
+ * - Dispatches a deduplicated `auth:unauthorized` event when session recovery fails
  */
 function resolveApiBaseUrl(raw?: string): string {
   if (!raw || !raw.trim()) return '/api/v1';
@@ -17,6 +25,27 @@ function resolveApiBaseUrl(raw?: string): string {
     clean = `${clean}/api/v1`;
   }
   return clean;
+}
+
+const PUBLIC_AUTH_NO_RETRY_PATHS = new Set([
+  '/auth/login',
+  '/auth/client/login',
+  '/auth/admin/login',
+  '/auth/register',
+  '/auth/client/register',
+  '/auth/refresh',
+  '/auth/client/refresh',
+  '/auth/admin/refresh',
+  '/auth/logout',
+  '/auth/client/logout',
+  '/auth/admin/logout',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+]);
+
+export function isAuthNoRetryRequest(url?: string): boolean {
+  const path = url?.split('?')[0] ?? '';
+  return PUBLIC_AUTH_NO_RETRY_PATHS.has(path);
 }
 
 export const apiClient = axios.create({
@@ -31,14 +60,21 @@ export const apiClient = axios.create({
 // ── Request interceptor: attach access token ───────────────
 
 apiClient.interceptors.request.use((config) => {
-  const { accessToken } = store.getState().auth;
-  if (accessToken) {
-    config.headers.Authorization = `Bearer ${accessToken}`;
+  if (isAuthNoRetryRequest(config.url)) {
+    return config;
+  }
+
+  const existingAuthHeader = config.headers?.Authorization || config.headers?.authorization;
+  if (!existingAuthHeader) {
+    const { accessToken } = store.getState().auth;
+    if (accessToken) {
+      config.headers.Authorization = `Bearer ${accessToken}`;
+    }
   }
   return config;
 });
 
-// ── Response interceptor: handle 401 + auto-refresh ────────
+// ── Response interceptor: handle 401 + single-flight refresh ─
 
 interface RefreshSubscriber {
   resolve: (token: string) => void;
@@ -47,6 +83,19 @@ interface RefreshSubscriber {
 
 let isRefreshing = false;
 let refreshSubscribers: RefreshSubscriber[] = [];
+let hasDispatchedUnauthorized = false;
+
+export function resetUnauthorizedNotification(): void {
+  hasDispatchedUnauthorized = false;
+}
+
+function dispatchUnauthorizedOnce(): void {
+  if (hasDispatchedUnauthorized) return;
+  hasDispatchedUnauthorized = true;
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('auth:unauthorized'));
+  }
+}
 
 function subscribeTokenRefresh(resolve: (token: string) => void, reject: (error: unknown) => void) {
   refreshSubscribers.push({ resolve, reject });
@@ -70,21 +119,22 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    // 1. Don't retry non-401s, already-retried requests, or auth endpoints
+    // 1. Pass through non-401s (including 403 permissions), retried calls, explicit opt-outs, and public auth endpoints
     if (
       error.response?.status !== 401 ||
       originalRequest._retry ||
-      originalRequest.url?.includes('/auth/')
+      originalRequest._skipAuthRefresh ||
+      isAuthNoRetryRequest(originalRequest.url)
     ) {
       return Promise.reject(error);
     }
 
     // 2. Identify anonymous public requests.
     // If the request never had an Authorization header and no user is authenticated in state,
-    // this is an anonymous visitor call. Never attempt token refresh or force a login redirect.
+    // never attempt token refresh or emit an unauthorized event.
     const hadAuthHeader = Boolean(
       originalRequest.headers?.Authorization ||
-      originalRequest.headers?.authorization
+      originalRequest.headers?.authorization,
     );
     const { accessToken, isAuthenticated } = store.getState().auth;
 
@@ -105,7 +155,7 @@ apiClient.interceptors.response.use(
           },
           (err: unknown) => {
             reject(err);
-          }
+          },
         );
       });
     }
@@ -114,13 +164,18 @@ apiClient.interceptors.response.use(
 
     try {
       const result = await store.dispatch(refreshAccessToken()).unwrap();
+      if (!result?.accessToken) {
+        throw new Error('Missing refreshed access token');
+      }
       isRefreshing = false;
+      hasDispatchedUnauthorized = false;
       onTokenRefreshed(result.accessToken);
       originalRequest.headers.Authorization = `Bearer ${result.accessToken}`;
       return apiClient.request(originalRequest);
     } catch (refreshErr) {
       isRefreshing = false;
       onTokenRefreshFailed(refreshErr);
+      dispatchUnauthorizedOnce();
 
       // Safe navigation: only redirect to login if not already on a public or auth page
       if (typeof window !== 'undefined' && window.location) {
@@ -129,6 +184,8 @@ apiClient.interceptors.response.use(
           currentPath.startsWith('/auth') ||
           currentPath === '/' ||
           currentPath.startsWith('/destinations') ||
+          currentPath.startsWith('/hotels') ||
+          currentPath.startsWith('/places') ||
           currentPath.startsWith('/build-my-trip');
 
         if (!isPublicOrAuthPage) {

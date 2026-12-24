@@ -200,13 +200,19 @@ export function DestinationsPage() {
           <div className="space-y-16">
             <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
               {destinations.map((d, index) => {
-                const regionObj = regionMap.get(d.region);
-                const countryObj = regionObj ? countryMap.get(regionObj.country) : null;
+                const regionObj = d.region ? regionMap.get(d.region) : undefined;
+                const countryObj = regionObj
+                  ? countryMap.get(regionObj.country)
+                  : d.country
+                    ? countryMap.get(d.country)
+                    : null;
                 const locationLabel = regionObj
                   ? countryObj
                     ? `${regionObj.name}, ${countryObj.name}`
                     : regionObj.name
-                  : null;
+                  : countryObj
+                    ? countryObj.name
+                    : null;
 
                 return (
                   <SlideUp key={d.id || (d as any)._id || index} delay={index * 0.08}>
