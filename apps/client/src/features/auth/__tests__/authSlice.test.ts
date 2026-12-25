@@ -411,5 +411,64 @@ describe('Client Auth API & Redux authSlice — Core Flows', () => {
       expect(store.getState().auth.status).toBe('authenticated');
       expect(store.getState().auth.accessToken).toBe('new-client-jwt');
     });
+
+    it('keeps status in recovery_error with isRetrying=true during pending retry without granting auth state', async () => {
+      let resolveMe!: (value: unknown) => void;
+      vi.spyOn(apiClient, 'get').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMe = resolve;
+          }) as never,
+      );
+
+      const store = createTestStore({
+        status: 'recovery_error',
+        isInitialized: true,
+        isAuthenticated: false,
+        accessToken: 'preserved-client-jwt',
+        recoveryError: 'Temporarily paused',
+      });
+
+      const pendingPromise = store.dispatch(retryAuthVerification());
+
+      const midRetry = store.getState().auth;
+      expect(midRetry.status).toBe('recovery_error');
+      expect(midRetry.isInitializing).toBe(true);
+      expect(midRetry.isRetrying).toBe(true);
+      expect(midRetry.isAuthenticated).toBe(false);
+      expect(midRetry.user).toBeNull();
+
+      resolveMe({ data: { success: true, data: sampleCustomer } });
+      await pendingPromise;
+
+      const settled = store.getState().auth;
+      expect(settled.status).toBe('authenticated');
+      expect(settled.isInitializing).toBe(false);
+      expect(settled.isRetrying).toBe(false);
+      expect(settled.isAuthenticated).toBe(true);
+      expect(settled.user).toEqual(sampleCustomer);
+    });
+
+    it('never sets isAuthenticated=true from refreshAccessToken alone when user identity is absent', async () => {
+      vi.spyOn(apiClient, 'post').mockResolvedValueOnce({
+        data: { success: true, data: { accessToken: 'token-only-jwt' } },
+      } as never);
+
+      const store = createTestStore({
+        status: 'recovery_error',
+        isInitialized: true,
+        isAuthenticated: false,
+        user: null,
+        accessToken: null,
+      });
+
+      await store.dispatch(refreshAccessToken());
+
+      const auth = store.getState().auth;
+      expect(auth.accessToken).toBe('token-only-jwt');
+      expect(auth.isAuthenticated).toBe(false);
+      expect(auth.status).toBe('recovery_error');
+      expect(auth.user).toBeNull();
+    });
   });
 });

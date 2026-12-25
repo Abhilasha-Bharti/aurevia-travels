@@ -226,4 +226,32 @@ describe('Client RouteGuards — ClientProtectedRoute & ClientPublicAuthRoute', 
     expect(store.getState().auth.accessToken).toBeNull();
     expect(postSpy).not.toHaveBeenCalled();
   });
+
+  it('keeps Session Verification Paused screen mounted without PageLoader flash while retry is pending', async () => {
+    let resolveMe!: (value: unknown) => void;
+    vi.spyOn(apiClient, 'get').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMe = resolve;
+        }) as never,
+    );
+
+    renderClientRouteTree('/account', {
+      status: 'recovery_error',
+      isInitialized: true,
+      isAuthenticated: false,
+      accessToken: 'preserved-client-jwt',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Retry Verification/i }));
+
+    expect(screen.getByText('Session Verification Paused')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Verifying Session\.\.\./i })).toBeDisabled();
+    expect(screen.queryByText(/preparing your experience/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Customer Account')).not.toBeInTheDocument();
+
+    resolveMe({ data: { success: true, data: customerUser } });
+
+    expect(await screen.findByText('Customer Account')).toBeInTheDocument();
+  });
 });

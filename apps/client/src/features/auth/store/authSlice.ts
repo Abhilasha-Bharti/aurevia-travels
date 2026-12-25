@@ -25,6 +25,7 @@ export interface AuthState {
   isAuthenticated: boolean;
   isInitialized?: boolean;
   isInitializing?: boolean;
+  isRetrying?: boolean;
   isLoading: boolean;
   error: string | null;
 }
@@ -40,6 +41,7 @@ const initialState: AuthState = {
   isAuthenticated: false,
   isInitialized: false,
   isInitializing: false,
+  isRetrying: false,
   isLoading: false,
   error: null,
 };
@@ -192,7 +194,7 @@ export const retryAuthVerification = createAsyncThunk<
   {
     condition: (_arg, { getState }) => {
       const { auth } = getState();
-      return !auth.isInitializing && selectAuthStatus(auth) === 'recovery_error';
+      return !auth.isInitializing && !auth.isRetrying && selectAuthStatus(auth) === 'recovery_error';
     },
   },
 );
@@ -254,6 +256,7 @@ function applyVerificationFulfilled(state: AuthState, payload: AuthResponse) {
   state.status = 'authenticated';
   state.recoveryError = null;
   state.isInitializing = false;
+  state.isRetrying = false;
   state.isInitialized = true;
   state.isAuthenticated = true;
   state.user = toDraftUser(payload.user);
@@ -267,6 +270,7 @@ function applyVerificationRejected(
   rejection: SessionRecoveryRejection | undefined,
 ) {
   state.isInitializing = false;
+  state.isRetrying = false;
   state.isInitialized = true;
   state.isAuthenticated = false;
   state.user = null;
@@ -296,6 +300,7 @@ const authSlice = createSlice({
       state.accessToken = null;
       state.isAuthenticated = false;
       state.isInitializing = false;
+      state.isRetrying = false;
       state.isInitialized = true;
       state.error = null;
     },
@@ -310,6 +315,7 @@ const authSlice = createSlice({
       .addCase(initAuth.pending, (state) => {
         state.status = 'initializing';
         state.isInitializing = true;
+        state.isRetrying = false;
         state.recoveryError = null;
       })
       .addCase(initAuth.fulfilled, (state, action) => {
@@ -319,11 +325,12 @@ const authSlice = createSlice({
         applyVerificationRejected(state, action.payload);
       });
 
-    // Explicit recovery retry
+    // Explicit recovery retry — keep status in recovery_error so UI stays mounted without PageLoader flash
     builder
       .addCase(retryAuthVerification.pending, (state) => {
-        state.status = 'initializing';
+        state.status = 'recovery_error';
         state.isInitializing = true;
+        state.isRetrying = true;
         state.recoveryError = null;
       })
       .addCase(retryAuthVerification.fulfilled, (state, action) => {
@@ -345,6 +352,7 @@ const authSlice = createSlice({
         state.isLoading = false;
         state.isInitialized = true;
         state.isInitializing = false;
+        state.isRetrying = false;
         state.isAuthenticated = true;
         state.user = toDraftUser(action.payload.user);
         state.accessToken = action.payload.accessToken;
@@ -367,6 +375,7 @@ const authSlice = createSlice({
         state.isLoading = false;
         state.isInitialized = true;
         state.isInitializing = false;
+        state.isRetrying = false;
         state.isAuthenticated = true;
         state.user = toDraftUser(action.payload.user);
         state.accessToken = action.payload.accessToken;
@@ -385,6 +394,7 @@ const authSlice = createSlice({
         state.user = null;
         state.accessToken = null;
         state.isAuthenticated = false;
+        state.isRetrying = false;
         state.error = null;
       })
       .addCase(logoutUser.rejected, (state) => {
@@ -393,6 +403,7 @@ const authSlice = createSlice({
         state.user = null;
         state.accessToken = null;
         state.isAuthenticated = false;
+        state.isRetrying = false;
         state.error = null;
       });
 
@@ -400,7 +411,13 @@ const authSlice = createSlice({
     builder
       .addCase(refreshAccessToken.fulfilled, (state, action) => {
         state.accessToken = action.payload.accessToken;
-        state.isAuthenticated = true;
+        // Token alone must never grant authenticated UI access without verified customer identity
+        if (state.user) {
+          state.status = 'authenticated';
+          state.isAuthenticated = true;
+        } else {
+          state.isAuthenticated = false;
+        }
         resetUnauthorizedNotification();
       })
       .addCase(refreshAccessToken.rejected, (state) => {
@@ -409,6 +426,7 @@ const authSlice = createSlice({
         state.user = null;
         state.accessToken = null;
         state.isAuthenticated = false;
+        state.isRetrying = false;
       });
   },
 });

@@ -13,15 +13,17 @@ import {
 function ClientSessionRecoveryScreen() {
   const dispatch = useDispatch<AppDispatch>();
   const navigate = useNavigate();
-  const isInitializing = useSelector((state: RootState) => Boolean(state.auth.isInitializing));
+  const isRetrying = useSelector((state: RootState) =>
+    Boolean(state.auth.isRetrying || state.auth.isInitializing),
+  );
 
   const handleRetry = () => {
-    if (isInitializing) return;
+    if (isRetrying) return;
     dispatch(retryAuthVerification());
   };
 
   const handleManualSignIn = () => {
-    if (isInitializing) return;
+    if (isRetrying) return;
     dispatch(clearAuth());
     navigate('/auth/login', { replace: true });
   };
@@ -51,21 +53,21 @@ function ClientSessionRecoveryScreen() {
             type="button"
             variant="default"
             onClick={handleRetry}
-            disabled={isInitializing}
+            disabled={isRetrying}
             className="w-full bg-[#0B2345] text-white hover:bg-[#0B2345]/90"
           >
             <RefreshCw
-              className={`mr-2 h-4 w-4 ${isInitializing ? 'animate-spin' : ''}`}
+              className={`mr-2 h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            {isInitializing ? 'Verifying Session...' : 'Retry Verification'}
+            {isRetrying ? 'Verifying Session...' : 'Retry Verification'}
           </Button>
 
           <Button
             type="button"
             variant="outline"
             onClick={handleManualSignIn}
-            disabled={isInitializing}
+            disabled={isRetrying}
             className="w-full border-[#0B2345]/20 text-[#0B2345]"
           >
             Sign In Manually
@@ -85,11 +87,11 @@ export function ClientProtectedRoute() {
   const auth = useSelector((state: RootState) => state.auth);
   const status = selectAuthStatus(auth);
 
-  if (status === 'initializing') {
+  if (status === 'initializing' && !auth.isInitialized && !auth.isRetrying) {
     return <PageLoader />;
   }
 
-  if (status === 'recovery_error') {
+  if (status === 'recovery_error' || auth.isRetrying) {
     return <ClientSessionRecoveryScreen />;
   }
 
@@ -108,11 +110,11 @@ export function ClientPublicAuthRoute() {
   const auth = useSelector((state: RootState) => state.auth);
   const status = selectAuthStatus(auth);
 
-  if (status === 'initializing') {
+  if (status === 'initializing' && !auth.isInitialized && !auth.isRetrying) {
     return <PageLoader />;
   }
 
-  if (status === 'authenticated' && auth.isAuthenticated) {
+  if (status === 'authenticated' && auth.isAuthenticated && auth.user) {
     return <Navigate to="/" replace />;
   }
 
